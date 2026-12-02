@@ -375,7 +375,15 @@ private:
     // the current tone key) whose fresh typing displays `target`, and adopt that word state, so
     // the next keys behave exactly as if the remaining text had been typed from scratch
     // (ddepj ⌫⌫ -> raw "dd", vieet ⌫⌫⌫ eetj -> việt). Keeps the current state if none matches.
+    // Words longer than this (long URLs, tokens, held Backspace through them) keep the plain
+    // one-key pop: the resync replays every prefix, O(n^2) per Backspace.
+    static constexpr size_t kMaxResyncKeys = 20;
+
     void resync_after_backspace(const std::u32string raw_before, const std::u32string target) {
+        if (raw_before.size() > kMaxResyncKeys) {
+            has_backspaced_ = true;
+            return;
+        }
         const std::u32string saved_raw = raw_keys_, saved_chars = chars_;
         const int saved_tone = tone_;
         const bool saved_disabled = disabled_for_word_;

@@ -197,6 +197,7 @@ class VisKeyEngine:
         self._clear_word()
 
     _TONE_KEYS = {"telex": ["", "s", "f", "r", "x", "j"], "vni": ["", "1", "2", "3", "4", "5"]}
+    _MAX_RESYNC_KEYS = 20  # same cap as kMaxResyncKeys in viskey_engine.hpp
 
     def _replay_word(self, keys: List[str]) -> None:
         """Replays `keys` from an empty word (prev_word is untouched)."""
@@ -209,6 +210,10 @@ class VisKeyEngine:
         the current tone key) whose fresh typing displays `target`, and adopt that word state, so the
         next keys behave exactly as if the remaining text had been typed from scratch
         (ddepj <BS><BS> -> raw "dd"). Keeps the current state if none matches."""
+        if len(raw_before) > self._MAX_RESYNC_KEYS:
+            # Long URLs / tokens keep the plain one-key pop: the resync is O(n^2) per Backspace.
+            self.has_backspaced = True
+            return
         saved = (list(self.raw_keys), list(self.chars), self.tone, self.disabled_for_word, self.last_modifier_key)
         tone_key = ""
         if 0 < self.tone < 6:
