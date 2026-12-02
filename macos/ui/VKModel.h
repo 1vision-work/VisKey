@@ -188,9 +188,9 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 - (BOOL)systemUsesCtrlSpace;     // macOS "Select the previous input source" = ⌃Space and enabled
 - (BOOL)hasHotkeyConflict;
 - (BOOL)secureInputActive;
-/// macOS text features that rewrite what VisKey types (autocorrect turns "đi" into "dì",
-/// auto-capitalise, text completion, ". " on double space), as Vietnamese labels. Empty when all
-/// are off. Read-only: VisKey never changes these global settings itself.
+/// macOS text features that rewrite Vietnamese typed through VisKey (autocorrect turns "đi" into
+/// "dì"; inline predictive text inserts suggestions ahead of the caret), as Vietnamese labels.
+/// Empty when both are off. Read-only: VisKey never changes these global settings itself.
 - (NSArray<NSString *> *)activeTextSubstitutions;
 - (BOOL)isRunningFrontmost:(NSString *)bundleId;
 

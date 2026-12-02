@@ -682,21 +682,28 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
     return IsSecureEventInputEnabled() ? YES : NO;
 }
 
-/// A boolean in NSGlobalDomain; a key that was never written means the macOS default ("on").
-static BOOL VKGlobalPrefOn(CFStringRef key) {
+/// A boolean in NSGlobalDomain, or nil when the key was never written (the macOS default applies).
+static NSNumber *VKGlobalPref(CFStringRef key) {
     id v = CFBridgingRelease(CFPreferencesCopyAppValue(key, kCFPreferencesAnyApplication));
-    return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : YES;
+    return [v respondsToSelector:@selector(boolValue)] ? @([v boolValue]) : nil;
 }
 
 - (NSArray<NSString *> *)activeTextSubstitutions {
     if (self.demoTextSubstitutions) return self.demoTextSubstitutions;
-    // The switches of System Settings → Keyboard → Text Input → Edit.
+    // Only the features that actually rewrite Vietnamese words (System Settings → Keyboard →
+    // Text Input → Edit). Auto-capitalisation and ". " on double space also hit English text and
+    // are left alone.
     NSMutableArray<NSString *> *on = [NSMutableArray array];
-    if (VKGlobalPrefOn(CFSTR("NSAutomaticSpellingCorrectionEnabled")) ||
-        VKGlobalPrefOn(CFSTR("WebAutomaticSpellingCorrectionEnabled"))) [on addObject:@"Tự sửa chính tả"];
-    if (VKGlobalPrefOn(CFSTR("NSAutomaticCapitalizationEnabled"))) [on addObject:@"Tự viết hoa"];
-    if (VKGlobalPrefOn(CFSTR("NSAutomaticTextCompletionEnabled"))) [on addObject:@"Gợi ý hoàn thành chữ"];
-    if (VKGlobalPrefOn(CFSTR("NSAutomaticPeriodSubstitutionEnabled"))) [on addObject:@"Thêm dấu chấm khi nhấn đúp phím cách"];
+    // "Correct spelling automatically" writes the Cocoa key (and usually the WebKit one too). The
+    // WebKit key only counts when it is the only one written; both missing = macOS default (on).
+    NSNumber *spelling = VKGlobalPref(CFSTR("NSAutomaticSpellingCorrectionEnabled"));
+    if (!spelling) spelling = VKGlobalPref(CFSTR("WebAutomaticSpellingCorrectionEnabled"));
+    if (!spelling || spelling.boolValue) [on addObject:@"Tự sửa chính tả"];
+    // "Show inline predictive text" (macOS 14+, on by default) inserts suggestions ahead of the caret.
+    if (@available(macOS 14.0, *)) {
+        NSNumber *inlinePrediction = VKGlobalPref(CFSTR("NSAutomaticInlinePredictionEnabled"));
+        if (!inlinePrediction || inlinePrediction.boolValue) [on addObject:@"Gợi ý văn bản dự đoán"];
+    }
     return on;
 }
 

@@ -10,7 +10,8 @@
 # 2. `tart clone`s the base image (APFS copy-on-write; the base VM is never modified) and boots it;
 # 3. installs VisKey, grants Accessibility/Input Monitoring/PostEvent (needs SIP off in the image),
 #    sets VisKey + macOS text-substitution prefs;
-# 4. runs the corpus in each app × key delay (run_matrix.py) and Spotlight with corpus_autocomplete;
+# 4. runs the Telex corpus in each app × key delay (run_matrix.py), Spotlight with
+#    corpus_autocomplete and (unless --no-vni) the VNI corpus in TextEdit at 30 ms;
 # 5. prints the table and exits non-zero if a run is below the thresholds (analyze.py --check);
 # 6. stops and deletes the clone (unless --keep-vm).
 #
@@ -29,6 +30,7 @@ DELAYS="30,0"
 SPOTLIGHT_DELAYS="80"
 INSTALL_APPS=0
 KEEP_VM=0
+VNI=1
 APP=""
 CHECK_ARGS=()
 COPY_APPS=()
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --spotlight-delays) SPOTLIGHT_DELAYS=$2; shift 2 ;;
     --install-apps) INSTALL_APPS=1; shift ;;
     --keep-vm) KEEP_VM=1; shift ;;
+    --no-vni) VNI=0; shift ;;
     --app) APP=$2; shift 2 ;;
     --copy-app) COPY_APPS+=("$2"); shift 2 ;;
     --min-faithful|--min-faithful-burst|--max-engine-bugs) CHECK_ARGS+=("$1" "$2"); shift 2 ;;
@@ -135,6 +138,12 @@ if [ -n "$SPOTLIGHT_DELAYS" ]; then
   log "typing: Spotlight at $SPOTLIGHT_DELAYS ms"
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps spotlight --delays "$SPOTLIGHT_DELAYS" \
     --corpus "$HERE/corpus_autocomplete.tsv"
+fi
+
+# VNI last: run_matrix switches VisKey's input method for the whole VM
+if [ "$VNI" = 1 ]; then
+  log "typing: TextEdit, VNI corpus, 30 ms"
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --im vni --apps textedit --delays 30
 fi
 
 # --- 5. verdict -----------------------------------------------------------------------------

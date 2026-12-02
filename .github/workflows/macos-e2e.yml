@@ -36,6 +36,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # self-hosted runner: don't leave the token in .git/config
 
       - name: Engine tests (fast fail before booting a VM)
         run: |

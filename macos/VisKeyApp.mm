@@ -42,7 +42,6 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (strong, nonatomic) VKUpdateChecker *updater;
 @property (assign, nonatomic) CFMachPortRef eventTap;
 @property (assign, nonatomic) CFRunLoopSourceRef runLoopSource;
-@property (strong, nonatomic) NSSet<NSString *> *autocompleteBundles;
 @property (copy, nonatomic) NSString *snapshotDir;
 @property (assign, nonatomic) BOOL snapshotMode;
 @property (assign, nonatomic) BOOL lastTrusted;
@@ -70,14 +69,14 @@ static bool gHotkeyRecording = false;
 // Raw keys of the word the engine is currently composing (used to detect macro expansions).
 static std::string gLastRawWord;
 
-// Focused-app cache of VKFocusedAppBundle(); dropped whenever focus may have moved.
-static NSString *gFocusedBundleCache = nil;
-static CFAbsoluteTime gFocusedBundleCachedAt = 0;
+// Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus can
+// move (Cmd-Space, other Cmd shortcuts, clicks, app switches) resets the engine, which drops it.
+static int gSpotlightOpenCache = -1;
 
 static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
-    gFocusedBundleCache = nil;  // Cmd-Space (Spotlight), clicks, app switches all reset the engine
+    gSpotlightOpenCache = -1;
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -110,30 +109,50 @@ static std::string VKAsciiLower(const std::string &s) {
 // never has to ask NSWorkspace while a key is waiting (main thread, same as the tap).
 static NSString *gFrontBundle = @"";
 
-/// Bundle id of the app that owns keyboard focus. Usually the frontmost app, but not for panels
-/// such as Spotlight, which take focus while the app behind them stays frontmost. Asked over
-/// Accessibility (time-boxed) only when a replacement may need the autocomplete fix, and cached
-/// for a moment so a burst of tone keys costs one lookup.
-static NSString *VKFocusedAppBundle(void) {
-    static AXUIElementRef systemWide = NULL;
-    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (gFocusedBundleCache && now - gFocusedBundleCachedAt < 0.5) return gFocusedBundleCache;
-    if (!systemWide) {
-        systemWide = AXUIElementCreateSystemWide();
-        AXUIElementSetMessagingTimeout(systemWide, 0.05f);
+/// Apps whose text fields insert an inline completion ahead of the caret (address bars, Spotlight,
+/// Excel), where the first injected Backspace would delete the completion instead of the letter.
+/// Matched by bundle-id prefix so browser channels and forks are covered (Chrome Beta/Canary,
+/// Firefox Developer Edition/Nightly, Safari Technology Preview, ...).
+static bool VKIsAutocompleteApp(NSString *bundle) {
+    static NSArray<NSString *> *prefixes = @[
+        @"com.apple.Spotlight", @"com.apple.Safari",           // + SafariTechnologyPreview
+        @"com.google.Chrome", @"org.chromium.",                // Chrome (all channels), Chromium
+        @"org.mozilla.", @"com.microsoft.edgemac",             // Firefox family, Edge (all channels)
+        @"com.brave.", @"com.vivaldi.", @"com.operasoftware.",
+        @"company.thebrowser.",                                // Arc, Dia
+        @"com.kagi.kagimacOS",                                 // Orion
+        @"app.zen-browser.", @"com.duckduckgo.",
+        @"com.microsoft.Excel",
+    ];
+    if (bundle.length == 0) return false;
+    for (NSString *p in prefixes) {
+        if ([bundle hasPrefix:p]) return true;
     }
-    CFTypeRef app = NULL;
-    NSString *bundle = nil;
-    if (AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute, &app) == kAXErrorSuccess && app) {
-        pid_t pid = 0;
-        if (AXUIElementGetPid((AXUIElementRef)app, &pid) == kAXErrorSuccess) {
-            bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier;
+    return false;
+}
+
+/// Whether the Spotlight panel is open (it takes keyboard focus while the app behind it stays
+/// frontmost, so the frontmost bundle id does not tell). Looks for an on-screen Spotlight window,
+/// which needs no Accessibility round trip; asked at most once per focus change (see resetEngine).
+static bool VKSpotlightHasFocus(void) {
+    if (gSpotlightOpenCache >= 0) return gSpotlightOpenCache == 1;
+    bool open = false;
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                                                    kCGNullWindowID);
+    if (windows) {
+        for (NSDictionary *w in (__bridge NSArray *)windows) {
+            if (![w[(id)kCGWindowOwnerName] isEqual:@"Spotlight"]) continue;
+            NSDictionary *b = w[(id)kCGWindowBounds];
+            if ([w[(id)kCGWindowLayer] intValue] > 0 && [b[@"Height"] doubleValue] > 30 &&
+                [w[(id)kCGWindowAlpha] doubleValue] > 0) {
+                open = true;
+                break;
+            }
         }
-        CFRelease(app);
+        CFRelease(windows);
     }
-    gFocusedBundleCache = bundle ?: gFrontBundle;
-    gFocusedBundleCachedAt = now;
-    return gFocusedBundleCache;
+    gSpotlightOpenCache = open ? 1 : 0;
+    return open;
 }
 
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
@@ -201,15 +220,12 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
 }
 
 /// Whether this replacement should be preceded by the U+202F autocomplete fix: only when the
-/// focused field belongs to an app with inline completion (Spotlight, browser omniboxes, Excel).
+/// focused field belongs to an app with inline completion (Spotlight, browsers, Excel).
 /// Elsewhere the extra U+202F + Delete pair is pure overhead (more events, extra undo steps).
 static bool VKNeedsAutocompleteFix(const viskey::KeyProcessResult &res) {
     if (res.backspaces <= 0 || !gEngine.config().fix_autocomplete) return false;
     if (!res.autocomplete_fix_needed && res.backspaces != 1) return false;
-    NSSet<NSString *> *bundles = gController.autocompleteBundles;
-    if ([bundles containsObject:gFrontBundle]) return true;
-    // Spotlight & similar panels have focus without being the frontmost app.
-    return [bundles containsObject:VKFocusedAppBundle()];
+    return VKIsAutocompleteApp(gFrontBundle) || VKSpotlightHasFocus();
 }
 
 static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
@@ -360,17 +376,6 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         });
         return;
     }
-
-    self.autocompleteBundles = [NSSet setWithArray:@[
-        @"com.apple.Spotlight",
-        @"com.apple.Safari",
-        @"com.google.Chrome",
-        @"company.thebrowser.Browser",
-        @"com.brave.Browser",
-        @"com.microsoft.edgemac",
-        @"org.mozilla.firefox",
-        @"com.microsoft.Excel"
-    ]];
 
     self.model = [[VKModel alloc] initPersistent:YES defaultMacros:[self engineDefaultMacros]];
     [self.model load];
