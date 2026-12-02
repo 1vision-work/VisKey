@@ -81,6 +81,7 @@ def run_one(args, app, cases, delay, sim):
                 and c['id'] not in prof.get('skip_ids', ())]
     jl = ''.join(json.dumps(dict(id=c['id'], keys=c['keys']), ensure_ascii=False) + '\n' for c in runcases)
     vm(args, 'cat > ~/vk/cases.jsonl', inp=jl.encode())
+    vm(args, 'pkill -f "VKDrive.app/Contents/MacOS/VKDrive run" ; true')   # a previous run that overran --max-wait
     vm(args, prof['setup'])
     if prof.get('bundle'):
         vm(args, f'open -W ~/vk/VKDrive.app --args activate {prof["bundle"]} 2>/dev/null; sleep 1')
@@ -98,7 +99,10 @@ def run_one(args, app, cases, delay, sim):
     t0 = time.time()
     while True:
         out, _ = vm(args, 'cat /tmp/vkrun.out 2>/dev/null')
-        if out.rstrip().endswith('DONE') or time.time() - t0 > args.max_wait:
+        if out.rstrip().endswith('DONE'):
+            break
+        if time.time() - t0 > args.max_wait:
+            print(f'{app}: gave up after {args.max_wait} s; cases not typed yet count as missing', flush=True)
             break
         time.sleep(5)
     if staller:
@@ -140,7 +144,7 @@ def main():
     ap.add_argument('--only', help='comma list of case ids / tags')
     ap.add_argument('--settle', type=int, default=400)
     ap.add_argument('--variant', default='', help='label stored with results, e.g. autocorrect-on')
-    ap.add_argument('--max-wait', type=int, default=1500)
+    ap.add_argument('--max-wait', type=int, default=5400)
     ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
     ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
     args = ap.parse_args()
