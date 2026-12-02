@@ -28,6 +28,8 @@ add_executable(test_cpp_engine tests/test_cpp_engine.cpp)
 # Platform-stream typing regression (cases in tests/data/typing_regression.tsv)
 add_executable(test_typing_regression tests/test_typing_regression.cpp)
 target_compile_definitions(test_typing_regression PRIVATE VISKEY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# Backspace-inside-a-word property test (delete to a prefix + type on == typing it fresh)
+add_executable(test_engine_properties tests/test_engine_properties.cpp)
 # Pure C++ policy of the macOS automatic update check (header-only, builds on every platform).
 add_executable(test_update_policy tests/test_update_policy.cpp)
 # Pure logic of the Windows update check (24 h throttle, notify once per version). No Windows
@@ -37,6 +39,8 @@ add_executable(test_update_policy_win windows/tests/test_update_policy.cpp)
 enable_testing()
 add_test(NAME VisKeyCoreTests COMMAND test_cpp_engine)
 add_test(NAME VisKeyTypingRegression COMMAND test_typing_regression)
+add_test(NAME VisKeyBackspaceProperty COMMAND test_engine_properties
+         ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/typing_regression.tsv)
 add_test(NAME VisKeyUpdatePolicyTests COMMAND test_update_policy)
 add_test(NAME VisKeyWindowsUpdatePolicyTests COMMAND test_update_policy_win)
 
