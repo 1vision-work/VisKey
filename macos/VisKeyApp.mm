@@ -1,8 +1,9 @@
 // VisKeyApp.mm
 // Complete Native macOS Vietnamese Input Method Application
 // Features:
-//  - CGEventTap Low-Level Keyboard & Mouse Hook (Zero Preedit Underline)
-//  - Spotlight / Chrome / Safari / Arc Omnibox Autocomplete Fix (U+202F injection)
+//  - CGEventTap Low-Level Keyboard & Mouse Hook (Zero Preedit Underline) on its own thread/run loop
+//  - Inline-completion fix: Spotlight / search fields over Accessibility, browsers (U+202F injection)
+//  - Optional Accessibility cross-check of the text left of the caret before replacing a word
 //  - Per-app VI/EN rules (persisted; terminals default to EN) + policy for new apps
 //  - Configurable hotkeys (toggle VI/EN, secondary toggle, Telex <-> VNI)
 //  - EventTap Timeout Watchdog & SecureEventInput (Password field) protection
@@ -13,10 +14,13 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <time.h>
+#include <unistd.h>
 #include <vector>
 #include "../core/viskey_engine.hpp"
 #import "ui/VKUIKit.h"
@@ -55,28 +59,106 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @end
 
 static VisKeyController *gController = nil;
-static viskey::VisKeyEngine gEngine;
 
-// Hotkeys honoured by the event tap (mirrors VKModel, updated on the main thread).
+#pragma mark - Event-tap thread
+
+// The event tap runs on its own high-priority thread with its own CFRunLoop (the "tap thread"),
+// so main-thread work (Settings window, popover, update check, a slow notification) can neither
+// delay keys nor get the tap disabled for timing out. Everything marked [tap] below is touched
+// only on that thread: the main thread hands it changes with VKOnTapThread(), and the tap thread
+// hands UI work back with dispatch_async(main).
+
+static CFRunLoopRef gTapRunLoop = NULL;  // written once by the tap thread before VKStartTapThread returns
+static CFMachPortRef gTap = NULL;        // created on main before its source joins the tap run loop
+
+/// Runs `block` on the tap thread, after anything already queued there.
+static void VKOnTapThread(dispatch_block_t block) {
+    if (!gTapRunLoop) {  // snapshot mode: no tap thread, nothing to race with
+        block();
+        return;
+    }
+    CFRunLoopPerformBlock(gTapRunLoop, kCFRunLoopCommonModes, block);
+    CFRunLoopWakeUp(gTapRunLoop);
+}
+
+static void VKStartTapThread(void) {
+    if (gTapRunLoop) return;
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+        gTapRunLoop = (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent());
+        // Keeps the run loop waiting (not spinning) until the tap source is added.
+        CFRunLoopSourceContext ctx = {};
+        CFRunLoopSourceRef keepAlive = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx);
+        CFRunLoopAddSource(gTapRunLoop, keepAlive, kCFRunLoopDefaultMode);
+        dispatch_semaphore_signal(ready);
+        for (;;) {
+            @autoreleasepool {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1e9, false);
+            }
+        }
+    }];
+    thread.name = @"VisKey event tap";
+    thread.qualityOfService = NSQualityOfServiceUserInteractive;
+    [thread start];
+    dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
+}
+
+// Hotkeys honoured by the event tap (mirrors VKModel).
 struct VKHotkeyBinding {
     long keyCode;          // -1 = none
     unsigned long mods;    // NSEventModifierFlagControl | Option | Shift | Command
 };
+
+// [tap] adapter state, copied from the model by -applyModelToEngine / app activation.
+static viskey::VisKeyEngine gEngine;
+static bool gVietnamese = false;
 static VKHotkeyBinding gHotPrimary = {kVK_Space, (unsigned long)NSEventModifierFlagControl};
 static VKHotkeyBinding gHotSecondary = {-1, 0};
 static VKHotkeyBinding gHotMethod = {-1, 0};
-static bool gHotkeyRecording = false;
-// Raw keys of the word the engine is currently composing (used to detect macro expansions).
-static std::string gLastRawWord;
+static NSString *gFrontBundle = @"";   // frontmost app (the app behind Spotlight while it is open)
+static pid_t gFrontPid = 0;
+static bool gAXCrossCheck = true;      // defaults `axCrossCheck` (default on)
+static NSDictionary<NSString *, NSNumber *> *gInjectDelayUs = nil;  // defaults `injectDelayUs` {bundle: µs}
+// Read by the tap, written on main; a plain flag is enough.
+static std::atomic<bool> gHotkeyRecording{false};
 
-// Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus can
-// move (Cmd-Space, other Cmd shortcuts, clicks, app switches) resets the engine, which drops it.
+// [tap] Raw keys of the word the engine is currently composing (used to detect macro expansions).
+static std::string gLastRawWord;
+// [tap] What the current word has shown on screen, oldest first (AX cross-check tolerance for an
+// app that has not caught up with the previous replacement yet).
+static std::vector<std::u32string> gWordScreens;
+// [tap] Uptime (ns) when the previous key reached the tap.
+static uint64_t gLastKeyNs = 0;
+
+// [tap] Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus
+// can move (Cmd-Space, other Cmd shortcuts, clicks, app switches, AX focus change) resets the
+// engine, which drops it.
 static int gSpotlightOpenCache = -1;
+static pid_t gSpotlightPid = 0;  // owner of the open Spotlight window (valid while the cache says open)
+
+// [tap] The focused text element, looked up over Accessibility at most once per reset and only when
+// a replacement needs it (see VKCurrentFocus).
+struct VKFocus {
+    bool known = false;            // looked up since the last reset
+    AXUIElementRef element = NULL; // retained
+    pid_t pid = 0;
+    NSString *bundle = nil;        // bundle id of the process that owns the focused element
+    bool completionField = false;  // search field / Spotlight: inline completion handled with AX + Forward Delete
+    bool textAX = false;           // AXSelectedTextRange answered (cleared on an error or timeout)
+};
+static VKFocus gFocus;
+
+static void VKForgetFocus(void) {
+    if (gFocus.element) CFRelease(gFocus.element);
+    gFocus = VKFocus();
+}
 
 static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
+    gWordScreens.clear();
     gSpotlightOpenCache = -1;
+    VKForgetFocus();
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -105,30 +187,58 @@ static std::string VKAsciiLower(const std::string &s) {
     return r;
 }
 
-// Bundle id of the frontmost app, kept up to date by -handleActiveAppChanged: so the event tap
-// never has to ask NSWorkspace while a key is waiting (main thread, same as the tap).
-static NSString *gFrontBundle = @"";
+static uint64_t VKNowNs(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
-/// Apps whose text fields insert an inline completion ahead of the caret (address bars, Spotlight,
-/// Excel), where the first injected Backspace would delete the completion instead of the letter.
-/// Matched by bundle-id prefix so browser channels and forks are covered (Chrome Beta/Canary,
-/// Firefox Developer Edition/Nightly, Safari Technology Preview, ...).
-static bool VKIsAutocompleteApp(NSString *bundle) {
+/// Browser families: their address bars insert an inline completion ahead of the caret, handled
+/// with the U+202F work-around. Matched by bundle-id prefix so channels and forks are covered
+/// (Chrome Beta/Canary, Firefox Developer Edition/Nightly, Safari Technology Preview, ...).
+static bool VKIsBrowserFamily(NSString *bundle) {
     static NSArray<NSString *> *prefixes = @[
-        @"com.apple.Spotlight", @"com.apple.Safari",           // + SafariTechnologyPreview
+        @"com.apple.Safari",                                   // + SafariTechnologyPreview
         @"com.google.Chrome", @"org.chromium.",                // Chrome (all channels), Chromium
         @"org.mozilla.", @"com.microsoft.edgemac",             // Firefox family, Edge (all channels)
         @"com.brave.", @"com.vivaldi.", @"com.operasoftware.",
         @"company.thebrowser.",                                // Arc, Dia
         @"com.kagi.kagimacOS",                                 // Orion
         @"app.zen-browser.", @"com.duckduckgo.",
-        @"com.microsoft.Excel",
     ];
     if (bundle.length == 0) return false;
     for (NSString *p in prefixes) {
         if ([bundle hasPrefix:p]) return true;
     }
     return false;
+}
+
+/// Apps that get the U+202F work-around when no Accessibility answer is available: browsers and
+/// Excel (inline completion in cells). Spotlight is detected separately (it is never frontmost).
+static bool VKIsAutocompleteApp(NSString *bundle) {
+    return VKIsBrowserFamily(bundle) || [bundle hasPrefix:@"com.microsoft.Excel"];
+}
+
+/// Apps whose text is never inspected over Accessibility: Chromium-based browsers and Electron
+/// apps build (and keep) their whole accessibility tree as soon as a client asks for the focused
+/// element, which costs them memory and speed for the rest of the session.
+static bool VKAvoidsAX(pid_t pid, NSString *bundle) {
+    static NSMutableDictionary<NSNumber *, NSNumber *> *cache = [NSMutableDictionary dictionary];  // tap + observer queue
+    if (pid <= 0) return true;
+    @synchronized (cache) {
+        NSNumber *hit = cache[@(pid)];
+        if (hit) return hit.boolValue;
+    }
+    bool avoid = [bundle hasPrefix:@"com.google.Chrome"] || [bundle hasPrefix:@"org.chromium."] ||
+                 [bundle hasPrefix:@"com.microsoft.edgemac"] || [bundle hasPrefix:@"com.brave."] ||
+                 [bundle hasPrefix:@"com.vivaldi."] || [bundle hasPrefix:@"com.operasoftware."] ||
+                 [bundle hasPrefix:@"company.thebrowser."];
+    if (!avoid) {
+        NSURL *url = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleURL;
+        NSString *electron = [url.path stringByAppendingPathComponent:@"Contents/Frameworks/Electron Framework.framework"];
+        avoid = electron && [[NSFileManager defaultManager] fileExistsAtPath:electron];
+    }
+    @synchronized (cache) {
+        if (cache.count > 64) [cache removeAllObjects];
+        cache[@(pid)] = @(avoid);
+    }
+    return avoid;
 }
 
 /// Whether the Spotlight panel is open (it takes keyboard focus while the app behind it stays
@@ -146,6 +256,7 @@ static bool VKSpotlightHasFocus(void) {
             if ([w[(id)kCGWindowLayer] intValue] > 0 && [b[@"Height"] doubleValue] > 30 &&
                 [w[(id)kCGWindowAlpha] doubleValue] > 0) {
                 open = true;
+                gSpotlightPid = [w[(id)kCGWindowOwnerPID] intValue];
                 break;
             }
         }
@@ -155,12 +266,226 @@ static bool VKSpotlightHasFocus(void) {
     return open;
 }
 
+#pragma mark - Accessibility (time-boxed, tap thread)
+
+// Every Accessibility call made while a key waits is bounded by this timeout; an app that does
+// not answer in time is left alone (no AX) for kVKAXBackoffNs.
+static const float kVKAXTimeout = 0.08f;
+// Spotlight answers Accessibility from the main thread that is busy searching after every key;
+// there the AX replacement is what keeps the word right, so it may wait a little longer, and a
+// slow answer does not switch AX off for it.
+static const float kVKAXTimeoutCompletion = 0.2f;
+static const uint64_t kVKAXBackoffNs = 30ull * 1000000000ull;
+// The cross-check runs only when the previous key came at least this long ago: with keys arriving
+// back-to-back the app has not drawn the previous replacement yet, so its text would be stale.
+static const uint64_t kVKCrossCheckIdleNs = 250ull * 1000000ull;
+static pid_t gAXBackoffPid = 0;
+static uint64_t gAXBackoffUntil = 0;
+
+static void VKAXFailed(AXError err) {
+    gFocus.textAX = false;
+    if (err == kAXErrorCannotComplete && !gFocus.completionField) {  // timed out / not answering
+        gAXBackoffPid = gFocus.pid;
+        gAXBackoffUntil = VKNowNs() + kVKAXBackoffNs;
+    }
+}
+
+static NSString *VKBundleForPid(pid_t pid) {
+    static NSMutableDictionary<NSNumber *, NSString *> *cache = [NSMutableDictionary dictionary];  // [tap]
+    NSString *b = cache[@(pid)];
+    if (b) return b;
+    b = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier ?: @"";
+    if (cache.count > 64) [cache removeAllObjects];
+    cache[@(pid)] = b;
+    return b;
+}
+
+/// The focused element, its owner and whether it is an inline-completion field: looked up once
+/// per reset, and only when a replacement needs it. The owner comes from the element's pid, not
+/// from the frontmost app (Spotlight takes focus while another app stays frontmost).
+static VKFocus &VKCurrentFocus(void) {
+    if (gFocus.known) return gFocus;
+    gFocus.known = true;
+    const bool spotlight = VKSpotlightHasFocus();
+    // Chromium/Electron: no AX at all (see VKAvoidsAX) unless Spotlight sits in front of them.
+    if (!spotlight && VKAvoidsAX(gFrontPid, gFrontBundle)) return gFocus;
+    if (!AXIsProcessTrusted()) return gFocus;
+
+    // Spotlight open: ask its process directly (the system-wide query goes through the frontmost
+    // app's focus first and is the one that fails or times out most).
+    const bool askSpotlight = spotlight && gSpotlightPid > 0;
+    AXUIElementRef root = askSpotlight ? AXUIElementCreateApplication(gSpotlightPid) : AXUIElementCreateSystemWide();
+    AXUIElementSetMessagingTimeout(root, askSpotlight ? kVKAXTimeoutCompletion : kVKAXTimeout);
+    CFTypeRef el = NULL;
+    AXError err = AXUIElementCopyAttributeValue(root, kAXFocusedUIElementAttribute, &el);
+    CFRelease(root);
+    if (err != kAXErrorSuccess || !el) {
+        if (el) CFRelease(el);
+        if (askSpotlight) gFocus.known = false;  // Spotlight busy: try again on the next replacement
+        return gFocus;
+    }
+    gFocus.element = (AXUIElementRef)el;
+    AXUIElementSetMessagingTimeout(gFocus.element, kVKAXTimeout);
+    AXUIElementGetPid(gFocus.element, &gFocus.pid);
+    gFocus.bundle = VKBundleForPid(gFocus.pid);
+    if (VKAvoidsAX(gFocus.pid, gFocus.bundle)) return gFocus;
+    const bool spotlightField = [gFocus.bundle isEqualToString:@"com.apple.Spotlight"];
+    if (spotlightField) AXUIElementSetMessagingTimeout(gFocus.element, kVKAXTimeoutCompletion);
+    if (!spotlightField && gFocus.pid == gAXBackoffPid && VKNowNs() < gAXBackoffUntil) return gFocus;
+
+    CFTypeRef role = NULL, subrole = NULL;
+    AXUIElementCopyAttributeValue(gFocus.element, kAXRoleAttribute, &role);
+    AXUIElementCopyAttributeValue(gFocus.element, kAXSubroleAttribute, &subrole);
+    bool search = (role && CFEqual(role, CFSTR("AXSearchField"))) ||
+                  (subrole && CFEqual(subrole, CFSTR("AXSearchField")));
+    if (role) CFRelease(role);
+    if (subrole) CFRelease(subrole);
+    gFocus.completionField = search || spotlightField;
+    if (gFocus.completionField) AXUIElementSetMessagingTimeout(gFocus.element, kVKAXTimeoutCompletion);
+    gFocus.textAX = true;
+    return gFocus;
+}
+
+/// Caret / selection of the focused element (UTF-16 units). False when the app does not tell.
+static bool VKAXSelection(CFRange *sel) {
+    CFTypeRef v = NULL;
+    AXError err = AXUIElementCopyAttributeValue(gFocus.element, kAXSelectedTextRangeAttribute, &v);
+    if (err != kAXErrorSuccess || !v || CFGetTypeID(v) != AXValueGetTypeID() ||
+        !AXValueGetValue((AXValueRef)v, kAXValueTypeCFRange, sel) || sel->location < 0 || sel->length < 0) {
+        if (v) CFRelease(v);
+        VKAXFailed(err);
+        return false;
+    }
+    CFRelease(v);
+    return true;
+}
+
+/// Length of the focused element's text (UTF-16 units; an inline completion drawn after the caret
+/// is not part of it in Spotlight). -1 when the app does not tell.
+static CFIndex VKAXTextLength(void) {
+    CFTypeRef v = NULL;
+    AXError err = AXUIElementCopyAttributeValue(gFocus.element, kAXNumberOfCharactersAttribute, &v);
+    CFIndex n = -1;
+    if (err == kAXErrorSuccess && v && CFGetTypeID(v) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)v, kCFNumberCFIndexType, &n);
+    } else if (err == kAXErrorCannotComplete) {
+        VKAXFailed(err);
+    }
+    if (v) CFRelease(v);
+    return n;
+}
+
+/// Up to `maxLen` UTF-16 units of text right before `caret`; nil when the app does not tell.
+static NSString *VKAXTextBefore(CFIndex caret, CFIndex maxLen) {
+    CFIndex start = caret > maxLen ? caret - maxLen : 0;
+    CFRange r = CFRangeMake(start, caret - start);
+    if (r.length == 0) return @"";
+    AXValueRef rv = AXValueCreate(kAXValueTypeCFRange, &r);
+    CFTypeRef s = NULL;
+    AXError err = AXUIElementCopyParameterizedAttributeValue(gFocus.element, kAXStringForRangeParameterizedAttribute, rv, &s);
+    CFRelease(rv);
+    if (err == kAXErrorSuccess && s && CFGetTypeID(s) == CFStringGetTypeID()) return (__bridge_transfer NSString *)s;
+    if (s) CFRelease(s);
+    if (err == kAXErrorCannotComplete) {
+        VKAXFailed(err);
+        return nil;
+    }
+    // No AXStringForRange: fall back to the whole AXValue (small fields only).
+    CFTypeRef v = NULL;
+    err = AXUIElementCopyAttributeValue(gFocus.element, kAXValueAttribute, &v);
+    NSString *value = (err == kAXErrorSuccess && v && CFGetTypeID(v) == CFStringGetTypeID())
+        ? (__bridge_transfer NSString *)v : nil;
+    if (!value && v) CFRelease(v);
+    if (err == kAXErrorCannotComplete) VKAXFailed(err);
+    if (!value || (CFIndex)value.length < caret || value.length > 100000) return nil;
+    return [value substringWithRange:NSMakeRange((NSUInteger)start, (NSUInteger)(caret - start))];
+}
+
+static NSString *VKNSString(const std::u32string &s) {
+    NSString *r = [NSString stringWithUTF8String:viskey::u32_to_utf8(s).c_str()];
+    return (r ?: @"").precomposedStringWithCanonicalMapping;
+}
+
+/// Whether the text left of the caret ends with what the engine believes this word shows (or with
+/// an earlier state of it: the app may still be drawing the previous replacement).
+static bool VKScreenMatchesWord(NSString *left, const std::u32string &shown) {
+    NSString *l = left.precomposedStringWithCanonicalMapping;
+    if ([l hasSuffix:VKNSString(shown)]) return true;
+    for (const auto &w : gWordScreens) {
+        if (!w.empty() && [l hasSuffix:VKNSString(w)]) return true;
+    }
+    return false;
+}
+
+#pragma mark - Replacement
+
+struct VKReplacePlan {
+    bool axReplace = false;        // replace axRange with the new text over AX (inline-completion fields)
+    CFRange axRange = {0, 0};
+    bool clearCompletion = false;  // Forward Delete before the Backspaces (inline-completion fields)
+    bool u202f = false;            // U+202F + Delete work-around before the Backspaces (browsers)
+};
+
+/// Decides how to replace the word that currently shows `shown` on screen. Returns false when the
+/// optional AX cross-check finds that the text left of the caret is not that word (caret moved,
+/// text changed by someone else): the caller then resets the engine instead of deleting blindly.
+static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u32string &shown, uint64_t gapNs,
+                              VKReplacePlan &plan) {
+    if (res.backspaces <= 0) return true;
+    VKFocus &f = VKCurrentFocus();
+    NSString *owner = f.bundle.length ? f.bundle : gFrontBundle;
+    const bool browser = VKIsBrowserFamily(owner);
+    const bool axCompletion = f.textAX && f.completionField && !browser && gEngine.config().fix_autocomplete;
+    const bool crossCheck = f.textAX && gAXCrossCheck && gapNs >= kVKCrossCheckIdleNs && !shown.empty();
+
+    if (axCompletion || crossCheck) {
+        CFRange sel;
+        if (VKAXSelection(&sel)) {
+            if (crossCheck) {
+                const CFIndex want = (CFIndex)VKNSString(shown).length;
+                NSString *left = VKAXTextBefore(sel.location, want + 8);
+                if (left && !VKScreenMatchesWord(left, shown)) return false;
+            }
+            if (axCompletion) {
+                // Spotlight computes its inline completion asynchronously and draws it after the caret
+                // (it is not part of the AX text); a Backspace that arrives while it is shown only
+                // removes the completion. Replacing the word over AX is immune to that: select the
+                // word's characters (plus a selected completion) and set the selected text. Only when
+                // the text left of the caret is verifiably the word (the app has caught up).
+                if ((size_t)res.backspaces <= shown.size()) {
+                    NSString *goneNS = VKNSString(shown.substr(shown.size() - (size_t)res.backspaces));
+                    NSString *left = VKAXTextBefore(sel.location, (CFIndex)VKNSString(shown).length + 8);
+                    if (left && [left.precomposedStringWithCanonicalMapping hasSuffix:VKNSString(shown)] &&
+                        (CFIndex)goneNS.length <= sel.location) {
+                        plan.axReplace = true;
+                        plan.axRange = CFRangeMake(sel.location - (CFIndex)goneNS.length, (CFIndex)goneNS.length + sel.length);
+                    }
+                }
+                // Keystroke fallback: a Forward Delete first removes a completion shown at that moment
+                // (or a selected one) and does nothing at the end of the text without one.
+                CFIndex len = sel.length > 0 ? 0 : VKAXTextLength();
+                plan.clearCompletion = sel.length > 0 || (len >= 0 && sel.location == len);
+                return true;
+            }
+        }
+    }
+
+    // No AX answer (or not a completion field): the U+202F work-around for browser families and for
+    // Spotlight recognised by its window, as before.
+    if (!gEngine.config().fix_autocomplete) return true;
+    if (!res.autocomplete_fix_needed && res.backspaces != 1) return true;
+    plan.u202f = VKIsAutocompleteApp(owner) || VKSpotlightHasFocus();
+    return true;
+}
+
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
 // the event stream right where that key was and stay ahead of keys already queued behind it.
 // (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
 // keys overtook the injected Backspaces/text and garbled the word: "Tooi ddi" -> "Tôọ di".)
+// All of them go out back-to-back; an app listed in `injectDelayUs` gets a short pause between
+// the Backspaces and the text (default: none).
 static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const std::string &commitText,
-                                  bool needAutocompleteFix) {
+                                  const VKReplacePlan &plan) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     if (!source) return;
 
@@ -195,11 +520,16 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CFRelease(up);
     };
 
-    if (needAutocompleteFix && backspaces > 0) {
+    if (plan.u202f && backspaces > 0) {
         UniChar emptyFix = 0x202F;
         postUnicode(&emptyFix, 1);
         postKey((CGKeyCode)kVK_Delete, true);
         postKey((CGKeyCode)kVK_Delete, false);
+    }
+
+    if (plan.clearCompletion && backspaces > 0) {
+        postKey((CGKeyCode)kVK_ForwardDelete, true);
+        postKey((CGKeyCode)kVK_ForwardDelete, false);
     }
 
     for (int i = 0; i < backspaces; ++i) {
@@ -210,6 +540,11 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
     if (!commitText.empty()) {
         NSString *nsText = [NSString stringWithUTF8String:commitText.c_str()];
         if (nsText && nsText.length > 0) {
+            if (backspaces > 0 && gInjectDelayUs.count) {
+                NSString *owner = gFocus.bundle.length ? gFocus.bundle : gFrontBundle;
+                int us = [gInjectDelayUs[owner] intValue];
+                if (us > 0) usleep((useconds_t)MIN(us, 20000));
+            }
             std::vector<UniChar> buffer(nsText.length);
             [nsText getCharacters:buffer.data() range:NSMakeRange(0, nsText.length)];
             postUnicode(buffer.data(), (UniCharCount)buffer.size());
@@ -219,39 +554,117 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
     CFRelease(source);
 }
 
-/// Whether this replacement should be preceded by the U+202F autocomplete fix: only when the
-/// focused field belongs to an app with inline completion (Spotlight, browsers, Excel).
-/// Elsewhere the extra U+202F + Delete pair is pure overhead (more events, extra undo steps).
-static bool VKNeedsAutocompleteFix(const viskey::KeyProcessResult &res) {
-    if (res.backspaces <= 0 || !gEngine.config().fix_autocomplete) return false;
-    if (!res.autocomplete_fix_needed && res.backspaces != 1) return false;
-    return VKIsAutocompleteApp(gFrontBundle) || VKSpotlightHasFocus();
+/// Replaces `range` of the focused element with `text` over Accessibility (select, then set the
+/// selected text). False when the app refuses, so the caller can fall back to keystrokes.
+static bool VKAXReplace(CFRange range, const std::string &text) {
+    NSString *ns = [NSString stringWithUTF8String:text.c_str()];
+    if (!ns || !gFocus.element) return false;
+    AXValueRef rv = AXValueCreate(kAXValueTypeCFRange, &range);
+    AXError err = AXUIElementSetAttributeValue(gFocus.element, kAXSelectedTextRangeAttribute, rv);
+    CFRelease(rv);
+    if (err == kAXErrorSuccess) {
+        err = AXUIElementSetAttributeValue(gFocus.element, kAXSelectedTextAttribute, (__bridge CFStringRef)ns);
+        if (err == kAXErrorSuccess) return true;
+    }
+    VKAXFailed(err);
+    return false;
 }
 
-static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        if (gController && gController.eventTap) {
-            CGEventTapEnable(gController.eventTap, true);
+// Test/diagnostic trace of each replacement decision (defaults `debugTrace`, harness only).
+static bool gDebugTrace = false;
+
+static void VKApplyReplacement(CGEventTapProxy proxy, const viskey::KeyProcessResult &res, const VKReplacePlan &plan) {
+    if (gDebugTrace) {
+        NSLog(@"[VisKey] replace bs=%d text=%s owner=%@ completionField=%d textAX=%d ax=%d range=%ld,%ld fwdDel=%d u202f=%d",
+              res.backspaces, res.commit_text.c_str(), gFocus.bundle, gFocus.completionField, gFocus.textAX, plan.axReplace,
+              (long)plan.axRange.location, (long)plan.axRange.length, plan.clearCompletion, plan.u202f);
+    }
+    if (plan.axReplace && VKAXReplace(plan.axRange, res.commit_text)) return;
+    sendReplacementEvents(proxy, res.backspaces, res.commit_text, plan);
+}
+
+/// Remembers what the word now shows (see gWordScreens).
+static void VKNoteWordScreen(void) {
+    if (gLastRawWord.empty()) {
+        gWordScreens.clear();
+        return;
+    }
+    std::u32string now = gEngine.get_displayed_u32();
+    if (gWordScreens.empty() || gWordScreens.back() != now) gWordScreens.push_back(now);
+    if (gWordScreens.size() > 32) gWordScreens.erase(gWordScreens.begin());
+}
+
+#pragma mark - Focus changes inside an app (AX observer)
+
+// [tap] Observer for focus moving to another element inside the frontmost app (a new tab, a
+// dialog's field, a field focused by the app itself): any of those resets the word. Registration
+// talks to the app, so it runs on a background queue and never holds up a key.
+static AXObserverRef gFocusObserver = NULL;
+static std::atomic<unsigned> gFocusObserverGen{0};  // bumped on main per app activation
+
+static void VKFocusChangedCallback(AXObserverRef, AXUIElementRef, CFStringRef, void *) {
+    resetEngine();  // delivered on the tap thread (the observer's source lives in its run loop)
+}
+
+static void VKWatchFocusChanges(pid_t pid, NSString *bundle) {
+    const unsigned gen = ++gFocusObserverGen;
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.ax-observer", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        AXObserverRef obs = NULL;
+        if (pid > 0 && AXIsProcessTrusted() && !VKAvoidsAX(pid, bundle) &&
+            AXObserverCreate(pid, VKFocusChangedCallback, &obs) == kAXErrorSuccess) {
+            AXUIElementRef app = AXUIElementCreateApplication(pid);
+            AXUIElementSetMessagingTimeout(app, 0.5f);
+            AXError a = AXObserverAddNotification(obs, app, kAXFocusedUIElementChangedNotification, NULL);
+            AXObserverAddNotification(obs, app, kAXFocusedWindowChangedNotification, NULL);
+            CFRelease(app);
+            if (a != kAXErrorSuccess) {
+                CFRelease(obs);
+                obs = NULL;
+            }
         }
-        resetEngine();
-        return event;
-    }
+        VKOnTapThread(^{
+            if (gen != gFocusObserverGen) {  // another app was activated meanwhile
+                if (obs) CFRelease(obs);
+                return;
+            }
+            if (gFocusObserver) {
+                CFRunLoopRemoveSource(gTapRunLoop, AXObserverGetRunLoopSource(gFocusObserver), kCFRunLoopDefaultMode);
+                CFRelease(gFocusObserver);
+            }
+            gFocusObserver = obs;
+            if (obs) CFRunLoopAddSource(gTapRunLoop, AXObserverGetRunLoopSource(obs), kCFRunLoopDefaultMode);
+        });
+    });
+}
 
-    if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown || type == kCGEventOtherMouseDown) {
-        resetEngine();
-        return event;
-    }
+#pragma mark - Event tap callback (tap thread)
 
-    if (type != kCGEventKeyDown) {
-        return event;
+/// Keys that move the caret or leave the field: the word on screen can no longer be edited.
+static bool VKIsWordBoundaryKey(CGKeyCode keyCode, CGEventFlags flags) {
+    switch (keyCode) {
+        case kVK_LeftArrow: case kVK_RightArrow: case kVK_UpArrow: case kVK_DownArrow:
+        case kVK_Home: case kVK_End: case kVK_PageUp: case kVK_PageDown:
+        case kVK_ForwardDelete: case kVK_Help:
+        case kVK_Escape: case kVK_Tab: case kVK_Return: case kVK_ANSI_KeypadEnter:
+            return true;
+        default:
+            break;
     }
+    // Fn/Globe + key: Fn-arrows (Home/End/Page keys on laptops) and the Globe shortcuts.
+    return (flags & kCGEventFlagMaskSecondaryFn) != 0;
+}
 
+static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kVisKeyEventMagic) {
         return event;
     }
+    const uint64_t now = VKNowNs();
+    const uint64_t gapNs = gLastKeyNs ? now - gLastKeyNs : UINT64_MAX;
+    gLastKeyNs = now;
 
     // While the user records a hotkey in Settings, let every key through untouched.
-    if (gHotkeyRecording) {
+    if (gHotkeyRecording.load(std::memory_order_relaxed)) {
         resetEngine();
         return event;
     }
@@ -287,27 +700,31 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         return event;
     }
 
-    if (!gController || !gController.model.vietnameseEnabled) {
+    if (!gVietnamese) {
         return event;
     }
+
+    if (VKIsWordBoundaryKey(keyCode, flags)) {
+        resetEngine();
+        return event;
+    }
+
+    const std::u32string shown = gEngine.get_displayed_u32();
 
     if (keyCode == kVK_Delete) {
         auto res = gEngine.process_backspace();
         gLastRawWord = res.raw_word;
         if (res.handled) {
-            sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
+            VKReplacePlan plan;
+            if (!VKPlanReplacement(res, shown, gapNs, plan)) {
+                resetEngine();   // the screen is not what we think: let the Backspace do its plain job
+                return event;
+            }
+            VKApplyReplacement(proxy, res, plan);
+            VKNoteWordScreen();
             return NULL;
         }
-        return event;
-    }
-
-    if (keyCode == kVK_LeftArrow || keyCode == kVK_RightArrow ||
-        keyCode == kVK_UpArrow   || keyCode == kVK_DownArrow  ||
-        keyCode == kVK_Home      || keyCode == kVK_End        ||
-        keyCode == kVK_PageUp    || keyCode == kVK_PageDown   ||
-        keyCode == kVK_Escape    || keyCode == kVK_Tab        ||
-        keyCode == kVK_Return    || keyCode == kVK_ANSI_KeypadEnter) {
-        resetEngine();
+        VKNoteWordScreen();
         return event;
     }
 
@@ -320,9 +737,23 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     }
 
     char ch = static_cast<char>(chars[0]);
-    const std::string prevRaw = gLastRawWord;
+    std::string prevRaw = gLastRawWord;
     auto res = gEngine.process_key(ch);
     gLastRawWord = res.raw_word;
+
+    VKReplacePlan plan;
+    if (res.handled && !VKPlanReplacement(res, shown, gapNs, plan)) {
+        // AX cross-check mismatch: forget the word and treat this key as the start of a new one.
+        resetEngine();
+        prevRaw.clear();
+        res = gEngine.process_key(ch);
+        gLastRawWord = res.raw_word;
+        plan = VKReplacePlan();
+        if (res.backspaces > 0) {  // cannot happen from an empty word; never delete blindly
+            resetEngine();
+            return event;
+        }
+    }
 
     // Macro usage counter: the engine expands a macro when a non-word key ends a word whose
     // raw keys match a macro. Mirror that condition here without touching the engine.
@@ -341,12 +772,39 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         }
     }
 
+    VKNoteWordScreen();
     if (!res.handled) {
         return event;
     }
 
-    sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
+    VKApplyReplacement(proxy, res, plan);
     return NULL;
+}
+
+static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
+    @autoreleasepool {
+        if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+            if (gTap) CGEventTapEnable(gTap, true);
+            resetEngine();
+            return event;
+        }
+
+        if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown || type == kCGEventOtherMouseDown) {
+            resetEngine();
+            return event;
+        }
+
+        if (type == kCGEventFlagsChanged) {
+            // Caps Lock toggled: the next letters change case, start a new word.
+            if (CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_CapsLock) resetEngine();
+            return event;
+        }
+
+        if (type != kCGEventKeyDown) {
+            return event;
+        }
+        return VKHandleKeyDown(proxy, event);
+    }
 }
 
 @implementation VisKeyController
@@ -381,13 +839,15 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     [self.model load];
     self.model.actions = self;
     [VKModel setShared:self.model];
+    VKStartTapThread();
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-    gFrontBundle = [front.bundleIdentifier copy] ?: @"";
+    [self frontAppDidChange:front];
     if (front.bundleIdentifier && ![front.bundleIdentifier isEqualToString:[self ownBundleId]]) {
         self.model.currentAppBundleId = front.bundleIdentifier;
         self.model.currentAppName = front.localizedName;
     }
     [self applyModelToEngine];
+    [self installDebugStallHook];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(modelDidChange:)
                                                  name:VKModelDidChangeNotification object:self.model];
@@ -429,12 +889,11 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 
 #pragma mark Model <-> engine
 
+/// Copies the settings the event tap needs to the tap thread (engine config, hotkeys, VI/EN).
 - (void)applyModelToEngine {
     VKModel *m = self.model;
-    auto &cfg = gEngine.config();
-    std::string im = [m isTelex] ? "telex" : "vni";
-    bool methodChanged = cfg.input_method != im;
-    cfg.input_method = im;
+    viskey::EngineConfig cfg;
+    cfg.input_method = [m isTelex] ? "telex" : "vni";
     cfg.modern_orthography = m.modernOrthography;
     cfg.auto_restore_english = m.autoRestoreEnglish;
     cfg.fix_autocomplete = m.fixAutocomplete;
@@ -447,11 +906,52 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         const char *cv = v.UTF8String;
         if (ck && cv) cfg.macros[ck] = cv;
     }
-    if (methodChanged) resetEngine();
+    VKHotkeyBinding hotPrimary = VKBindingFromHotkey(m.primaryHotkey);
+    VKHotkeyBinding hotSecondary = VKBindingFromHotkey(m.secondaryHotkey);
+    VKHotkeyBinding hotMethod = VKBindingFromHotkey(m.methodHotkey);
+    bool vietnamese = m.vietnameseEnabled;
+    // Adapter tuning without UI: `defaults write org.viskey.inputmethod axCrossCheck -bool false`,
+    // `defaults write org.viskey.inputmethod injectDelayUs -dict com.example.app 2000`.
+    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+    bool axCrossCheck = [defs objectForKey:@"axCrossCheck"] ? [defs boolForKey:@"axCrossCheck"] : true;
+    NSDictionary *delays = [[defs dictionaryForKey:@"injectDelayUs"] copy];
+    bool debugTrace = [defs boolForKey:@"debugTrace"];
+    VKOnTapThread(^{
+        bool methodChanged = gEngine.config().input_method != cfg.input_method;
+        gEngine.config() = cfg;
+        if (methodChanged) resetEngine();
+        gHotPrimary = hotPrimary;
+        gHotSecondary = hotSecondary;
+        gHotMethod = hotMethod;
+        if (vietnamese != gVietnamese) resetEngine();
+        gVietnamese = vietnamese;
+        gAXCrossCheck = axCrossCheck;
+        gInjectDelayUs = delays;
+        gDebugTrace = debugTrace;
+    });
+}
 
-    gHotPrimary = VKBindingFromHotkey(m.primaryHotkey);
-    gHotSecondary = VKBindingFromHotkey(m.secondaryHotkey);
-    gHotMethod = VKBindingFromHotkey(m.methodHotkey);
+/// Tells the tap thread which app is frontmost (resets the word) and watches focus changes in it.
+- (void)frontAppDidChange:(NSRunningApplication *)app {
+    NSString *bundle = [app.bundleIdentifier copy] ?: @"";
+    pid_t pid = app ? app.processIdentifier : 0;
+    VKOnTapThread(^{
+        resetEngine();
+        gFrontBundle = bundle;
+        gFrontPid = pid;
+    });
+    VKWatchFocusChanges(pid, bundle);
+}
+
+/// Test hook for the end-to-end harness (off unless `debugStallHook` is set): blocks the main thread
+/// for the requested milliseconds, like a slow Settings window would, to show typing is unaffected.
+- (void)installDebugStallHook {
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"debugStallHook"]) return;
+    [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"org.viskey.debug.stall" object:nil queue:nil
+                                                             usingBlock:^(NSNotification *n) {
+        int ms = MAX(0, MIN([(NSString *)n.object intValue], 5000));
+        usleep((useconds_t)ms * 1000);
+    }];
 }
 
 - (void)modelDidChange:(NSNotification *)n {
@@ -492,10 +992,15 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         return;
     }
 
+    gTap = self.eventTap;
     self.runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, self.eventTap, 0);
-    CFRunLoopAddSource(CFRunLoopGetMain(), self.runLoopSource, kCFRunLoopCommonModes);
-    CGEventTapEnable(self.eventTap, true);
-    NSLog(@"[VisKey] Event tap installed.");
+    CFRunLoopSourceRef source = self.runLoopSource;
+    CFMachPortRef tap = self.eventTap;
+    VKOnTapThread(^{
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+        CGEventTapEnable(tap, true);
+    });
+    NSLog(@"[VisKey] Event tap installed (own thread).");
 }
 
 - (void)permissionTick {
@@ -653,7 +1158,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 - (void)setVietnamese:(BOOL)vietnamese showHUD:(BOOL)showHUD {
     BOOL changed = (vietnamese != self.model.vietnameseEnabled);
     self.model.vietnameseEnabled = vietnamese;
-    resetEngine();
+    VKOnTapThread(^{ resetEngine(); });
     [self rememberStateForCurrentApp];
     [self.model commit];
     if (showHUD && changed && self.model.showHUD && !self.snapshotMode) {
@@ -667,15 +1172,14 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 
 - (void)toggleInputMethod:(id)sender {
     self.model.inputMethod = [self.model isTelex] ? @"vni" : @"telex";
-    resetEngine();
+    VKOnTapThread(^{ resetEngine(); });
     [self.model commit];
 }
 
 - (void)handleActiveAppChanged:(NSNotification *)notification {
-    resetEngine();
     NSRunningApplication *app = notification.userInfo[NSWorkspaceApplicationKey];
+    [self frontAppDidChange:app];
     NSString *bundleId = app.bundleIdentifier;
-    gFrontBundle = [bundleId copy] ?: @"";
     if (!bundleId || [bundleId isEqualToString:[self ownBundleId]]) return;
     self.model.currentAppBundleId = bundleId;
     self.model.currentAppName = app.localizedName;
@@ -775,7 +1279,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 
 - (void)vk_hotkeyRecordingChanged:(BOOL)recording {
     gHotkeyRecording = recording;
-    resetEngine();
+    VKOnTapThread(^{ resetEngine(); });
 }
 
 - (void)vk_closePopover {
