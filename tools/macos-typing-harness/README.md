@@ -23,7 +23,10 @@ It builds `VisKey.app`, `VKDrive.app` and `vksim` on the host, `tart clone`s the
 base VM is never modified), installs VisKey, grants the permissions, runs
 `run_matrix.py` for every app × key delay and Spotlight, prints the table and exits non-zero when
 `analyze.py --check` fails (defaults: 100 % of cases engine-faithful at key delays > 0, ≥ 95 % with
-back-to-back keys, no engine bug in the corpus). The clone is deleted at the end (`--keep-vm` to
+back-to-back keys, no engine bug in the corpus, and every run must have typed cases — a run whose
+cases were all skipped because focus never reached the text field fails too). Spotlight is
+reported but does not fail the check (`--informative spotlight`): its inline completion still
+races the injected Backspace, a known open issue. The clone is deleted at the end (`--keep-vm` to
 keep it). Takes ~60–90 min for the default 4 apps × 2 delays on a loaded host.
 
 **Base image requirements:** Apple Silicon host with `tart`; macOS guest with a logged-in GUI
@@ -80,7 +83,7 @@ tart stop viskey-dev && tart delete viskey-dev
 
 App profiles in `run_matrix.py`: `textedit`, `safari` (page textarea), `safari-url`, `chrome`,
 `chrome-url`, `terminal`, `vscode` (read back by saving the file: Monaco exposes no `AXValue`),
-`spotlight`, `safari-afterpw`. Click positions assume the base image's 1024×768 display.
+`spotlight`, `safari-afterpw`. Page text areas are focused over AX (`vkdrive focus AXTextArea`), not by coordinates.
 
 ## Gotchas learned the hard way
 

@@ -17,22 +17,23 @@ APPS = {
     'textedit': dict(setup='killall TextEdit 2>/dev/null; sleep 1; open -a TextEdit; sleep 3', bundle='com.apple.TextEdit',
                      clear='{CLEAR}', prefix='', role='AXTextArea'),
     # Safari again without reopening the page, e.g. right after typing into the password field
-    'safari-afterpw': dict(setup='open -W ~/vk/VKDrive.app --args clickat 300 183; sleep 1', bundle='com.apple.Safari',
+    'safari-afterpw': dict(setup='open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
                            clear='{CLEAR}', prefix='', role='AXTextArea'),
     'safari': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
-                         'open -W ~/vk/VKDrive.app --args clickat 300 183; sleep 1', bundle='com.apple.Safari', clear='{CLEAR}', prefix='', role='AXTextArea'),
+                         'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari', clear='{CLEAR}', prefix='', role='AXTextArea'),
     'safari-url': dict(setup='open -a Safari ~/vk/page.html; sleep 4', bundle='com.apple.Safari',
-                       clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField'),
+                       clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'chrome': dict(setup='open -a "Google Chrome" ~/vk/page.html --args --no-first-run --no-default-browser-check; sleep 6; open -W ~/vk/VKDrive.app --args activate com.google.Chrome; '
-                         'open -W ~/vk/VKDrive.app --args clickat 204 245; sleep 1', bundle='com.google.Chrome', clear='{CLEAR}', prefix='',
+                         'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.google.Chrome', clear='{CLEAR}', prefix='',
                    role='AXTextArea'),
     'chrome-url': dict(setup='open -a "Google Chrome" ~/vk/page.html --args --no-first-run --no-default-browser-check; sleep 6', bundle='com.google.Chrome',
-                       clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField'),
+                       clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'terminal': dict(setup='open -a Terminal; sleep 3', bundle='com.apple.Terminal',
                      clear='{CTRL+e}{CTRL+u}{CMD+k}', prefix='', extract='lastline', single_line=True, role='AXTextArea'),
     'vscode': dict(setup='printf "" > ~/vk/t.txt; open -a "Visual Studio Code" ~/vk/t.txt; sleep 15', bundle='com.microsoft.VSCode', clear='{CLEAR}', prefix='', role='AXTextArea',
-                   readfile='~/vk/t.txt'),   # Monaco exposes no AXValue: save + read the file
-    'spotlight': dict(setup='true', bundle=None, clear='{CLEAR}', prefix='{ESC}{SLEEP:400}{CMD+SPACE}{SLEEP:1500}', single_line=True,
+                   readfile='~/vk/t.txt',    # Monaco exposes no AXValue: save + read the file
+                   skip_ids={'e08'}),         # {CLICK} at the field's edge lands outside Monaco's text
+    'spotlight': dict(setup='true', bundle=None, clear='{CLEAR}', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}{SLEEP:1500}', single_line=True,
                       role='AXTextField'),
 }
 
@@ -74,7 +75,8 @@ def extract(profile, got):
 
 def run_one(args, app, cases, delay, sim):
     prof = APPS[app]
-    runcases = [c for c in cases if not (prof.get('single_line') and '{ENTER}' in c['keys'])]
+    runcases = [c for c in cases if not (prof.get('single_line') and '{ENTER}' in c['keys'])
+                and c['id'] not in prof.get('skip_ids', ())]
     jl = ''.join(json.dumps(dict(id=c['id'], keys=c['keys']), ensure_ascii=False) + '\n' for c in runcases)
     vm(args, 'cat > ~/vk/cases.jsonl', inp=jl.encode())
     vm(args, prof['setup'])

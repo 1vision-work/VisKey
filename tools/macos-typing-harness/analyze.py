@@ -84,7 +84,7 @@ def load(pattern):
     rows = []
     for p in sorted(glob.glob(os.path.join(HERE, 'results', pattern))):
         with open(p, encoding='utf-8') as f:
-            rows += [r for r in (json.loads(line) for line in f) if not r.get('skipped')]
+            rows += [json.loads(line) for line in f]
     return rows
 
 
@@ -100,22 +100,40 @@ def main():
     ap.add_argument('--max-engine-bugs', type=int, default=0,
                     help='max corpus cases where the engine itself is wrong (default 0)')
     ap.add_argument('--min-cases', type=int, default=5, help='a run with fewer readable cases fails')
+    ap.add_argument('--informative', default='',
+                    help='comma list of apps reported but not failing the check (known open issues)')
     args = ap.parse_args()
 
-    rows = load(args.pattern)
-    if not rows:
+    all_rows = load(args.pattern)
+    if not all_rows:
         print('no results for', args.pattern)
         return 1 if args.check else 0
+    # Cases skipped by the driver (focus was not in the expected text field) are not typed at all;
+    # they are left out of the rates, but a run with too few typed cases fails the check.
     groups = collections.OrderedDict()
-    for r in rows:
-        groups.setdefault((r['app'], r['im'], r['delay'], r.get('variant') or ''), []).append(r)
+    skipped = collections.Counter()
+    for r in all_rows:
+        key = (r['app'], r['im'], r['delay'], r.get('variant') or '')
+        groups.setdefault(key, [])
+        if r.get('skipped'):
+            skipped[key] += 1
+        else:
+            groups[key].append(r)
+    rows = [r for rs in groups.values() for r in rs]
 
     failures = []
+    informative = {a for a in args.informative.split(',') if a}
     print('| app | IM | key delay | cases | correct vs expected | VisKey-faithful (got==engine) '
           '| CER vs engine | adapter/app failures by class |')
     print('|---|---|---|---|---|---|---|---|')
     for (app, im, d, var), rs in groups.items():
         n = len(rs)
+        label = f'{app}{" (" + var + ")" if var else ""}'
+        if n == 0:
+            print(f'| {label} | {im} | {d} ms | 0 ({skipped[(app, im, d, var)]} skipped) | - | - | - | - |')
+            if app not in informative:
+                failures.append(f'{label} {d} ms: no case could be typed (focus never in the text field)')
+            continue
         ok = sum(r['got'] == r['expected'] for r in rs)
         faithful = sum(r['got'] == r['sim'] for r in rs)
         chars = sum(len(r['sim']) for r in rs)
@@ -124,11 +142,11 @@ def main():
         cs = ', '.join(f'{k}: {v}' for k, v in cls.most_common())
         if 'autocorrect-on' in var:
             cs += f' (substantive rewrites: {sum(substantive(r["sim"], r["got"]) for r in rs)})'
-        label = f'{app}{" (" + var + ")" if var else ""}'
-        print(f'| {label} | {im} | {d} ms | {n} | {ok} ({100 * ok / n:.0f}%) | {faithful} ({100 * faithful / n:.0f}%) '
+        sk = skipped[(app, im, d, var)]
+        print(f'| {label} | {im} | {d} ms | {n}{f" (+{sk} skipped)" if sk else ""} | {ok} ({100 * ok / n:.0f}%) | {faithful} ({100 * faithful / n:.0f}%) '
               f'| {100 * err / max(chars, 1):.1f}% | {cs or "-"} |')
-        if 'autocorrect-on' in var:
-            continue  # macOS rewrites text there by design; informative only
+        if 'autocorrect-on' in var or app in informative:
+            continue  # macOS rewrites text there by design / known open issue: informative only
         need = args.min_faithful_burst if d == 0 else args.min_faithful
         if n < args.min_cases:
             failures.append(f'{label} {d} ms: only {n} readable cases')

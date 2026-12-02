@@ -10,6 +10,7 @@
 //   vkdrive read                                        print focused element value
 //   vkdrive readtitle                                   print the front window title
 //   vkdrive activate <bundle-id>                        bring app to front
+//   vkdrive focus <AXRole>                              focus the first element with that role in the front window
 //   vkdrive info                                        frontmost app + focused element role
 //   vkdrive sh "<cmd>"                                  run a shell command under VKDrive's TCC identity
 // Key token syntax: plain ASCII is typed as-is (US layout; uppercase/symbols use Shift).
@@ -229,6 +230,48 @@ static CGEventRef dumpCb(CGEventTapProxy proxy, CGEventType type, CGEventRef e, 
   return e;
 }
 
+// Depth-first search under `el` for the first element with AXRole == role (bounded depth).
+static AXUIElementRef findRole(AXUIElementRef el, CFStringRef role, int depth) {
+  if (depth > 25) return NULL;
+  CFTypeRef r = NULL;
+  if (AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &r) == kAXErrorSuccess && r) {
+    bool match = CFEqual(r, role);
+    CFRelease(r);
+    if (match) { CFRetain(el); return el; }
+  }
+  CFTypeRef kids = NULL;
+  AXUIElementRef found = NULL;
+  if (AXUIElementCopyAttributeValue(el, kAXChildrenAttribute, &kids) == kAXErrorSuccess && kids) {
+    CFArrayRef arr = (CFArrayRef)kids;
+    for (CFIndex i = 0; i < CFArrayGetCount(arr) && !found; i++) {
+      found = findRole((AXUIElementRef)CFArrayGetValueAtIndex(arr, i), role, depth + 1);
+    }
+    CFRelease(kids);
+  }
+  return found;
+}
+
+// Focuses the first element with the given role in the front window of the frontmost app.
+static int focusFirst(NSString *role) {
+  enableAXForFront();
+  usleep(800000);
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  AXUIElementRef app = AXUIElementCreateApplication(pid);
+  CFTypeRef win = NULL;
+  AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &win);
+  int rc = 1;
+  if (win) {
+    AXUIElementRef el = findRole((AXUIElementRef)win, (__bridge CFStringRef)role, 0);
+    if (el) {
+      rc = AXUIElementSetAttributeValue(el, kAXFocusedAttribute, kCFBooleanTrue) == kAXErrorSuccess ? 0 : 1;
+      CFRelease(el);
+    }
+    CFRelease(win);
+  }
+  CFRelease(app);
+  return rc;
+}
+
 static NSString *jsonStr(NSString *s) {
   if (!s) return @"null";
   NSData *d = [NSJSONSerialization dataWithJSONObject:@[s] options:0 error:nil];
@@ -265,6 +308,10 @@ int main(int argc, const char *argv[]) {
       CGEventTapEnable(t, true);
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, atof(argv[2]), false);
       return 0;
+    }
+    if ([cmd isEqual:@"focus"] && argc >= 3) {
+      // e.g. `focus AXTextArea`: focus the first text area of the front window (no coordinates)
+      return focusFirst(@(argv[2]));
     }
     if ([cmd isEqual:@"clickat"] && argc >= 4) {
       CGPoint at = CGPointMake(atof(argv[2]), atof(argv[3]));
