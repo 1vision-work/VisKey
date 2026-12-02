@@ -107,6 +107,12 @@ if [ "$INSTALL_APPS" = 1 ]; then
 fi
 vmx 'for a in "/Applications/Google Chrome.app" "/Applications/Visual Studio Code.app"; do [ -d "$a" ] && xattr -dr com.apple.quarantine "$a"; done; true'
 vmx 'sh ~/vk/grant_tcc.sh >/dev/null && sh ~/vk/set_autocorrect.sh off'
+# VS Code: no welcome page, sign-in / Copilot onboarding overlay or trust prompt over the editor
+vmx 'mkdir -p "$HOME/Library/Application Support/Code/User" && cat > "$HOME/Library/Application Support/Code/User/settings.json" <<JSON
+{ "workbench.startupEditor": "none", "workbench.welcomePage.walkthroughs.openOnInstall": false,
+  "chat.disableAIFeatures": true, "security.workspace.trust.enabled": false, "update.mode": "none",
+  "telemetry.telemetryLevel": "off", "editor.accessibilitySupport": "on" }
+JSON'
 vmx 'D="defaults write org.viskey.inputmethod"
   $D vietnameseEnabled -bool true; $D smartPerAppMode -bool false; $D inputMethod telex
   $D autoRestoreEnglish -bool true; $D fixAutocomplete -bool true; $D enableMacros -bool true
