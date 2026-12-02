@@ -70,9 +70,14 @@ static bool gHotkeyRecording = false;
 // Raw keys of the word the engine is currently composing (used to detect macro expansions).
 static std::string gLastRawWord;
 
+// Focused-app cache of VKFocusedAppBundle(); dropped whenever focus may have moved.
+static NSString *gFocusedBundleCache = nil;
+static CFAbsoluteTime gFocusedBundleCachedAt = 0;
+
 static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
+    gFocusedBundleCache = nil;  // Cmd-Space (Spotlight), clicks, app switches all reset the engine
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -107,9 +112,12 @@ static NSString *gFrontBundle = @"";
 
 /// Bundle id of the app that owns keyboard focus. Usually the frontmost app, but not for panels
 /// such as Spotlight, which take focus while the app behind them stays frontmost. Asked over
-/// Accessibility (time-boxed) only when a replacement may need the autocomplete fix.
+/// Accessibility (time-boxed) only when a replacement may need the autocomplete fix, and cached
+/// for a moment so a burst of tone keys costs one lookup.
 static NSString *VKFocusedAppBundle(void) {
     static AXUIElementRef systemWide = NULL;
+    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (gFocusedBundleCache && now - gFocusedBundleCachedAt < 0.5) return gFocusedBundleCache;
     if (!systemWide) {
         systemWide = AXUIElementCreateSystemWide();
         AXUIElementSetMessagingTimeout(systemWide, 0.05f);
@@ -123,7 +131,9 @@ static NSString *VKFocusedAppBundle(void) {
         }
         CFRelease(app);
     }
-    return bundle ?: gFrontBundle;
+    gFocusedBundleCache = bundle ?: gFrontBundle;
+    gFocusedBundleCachedAt = now;
+    return gFocusedBundleCache;
 }
 
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
