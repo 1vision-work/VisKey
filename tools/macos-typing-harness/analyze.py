@@ -148,7 +148,7 @@ def main():
         if 'autocorrect-on' in var or app in informative:
             continue  # macOS rewrites text there by design / known open issue: informative only
         need = args.min_faithful_burst if d == 0 else args.min_faithful
-        if n < args.min_cases:
+        if n < min(args.min_cases, n + sk):   # small corpora (focus: 2 cases) pass when none was skipped
             failures.append(f'{label} {d} ms: only {n} readable cases')
         elif 100 * faithful / n < need:
             failures.append(f'{label} {d} ms: {100 * faithful / n:.1f}% faithful < {need}%')

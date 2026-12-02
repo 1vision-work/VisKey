@@ -11,7 +11,8 @@
 # 3. installs VisKey, grants Accessibility/Input Monitoring/PostEvent (needs SIP off in the image),
 #    sets VisKey + macOS text-substitution prefs;
 # 4. runs the Telex corpus in each app × key delay (run_matrix.py), Spotlight with
-#    corpus_autocomplete and (unless --no-vni) the VNI corpus in TextEdit at 30 ms;
+#    corpus_autocomplete, the AX cross-check / focus-change corpora, a run with VisKey's main
+#    thread stalled (unless --no-extra) and (unless --no-vni) the VNI corpus in TextEdit at 30 ms;
 # 5. prints the table and exits non-zero if a run is below the thresholds (analyze.py --check);
 # 6. stops and deletes the clone (unless --keep-vm).
 #
@@ -27,7 +28,8 @@ BASE=adk-base
 VM="viskey-e2e-$$"
 APPS="textedit,safari,chrome,vscode"
 DELAYS="30,0"
-SPOTLIGHT_DELAYS="80"
+SPOTLIGHT_DELAYS="80,30"
+EXTRA=1
 INSTALL_APPS=0
 KEEP_VM=0
 VNI=1
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
     --install-apps) INSTALL_APPS=1; shift ;;
     --keep-vm) KEEP_VM=1; shift ;;
     --no-vni) VNI=0; shift ;;
+    --no-extra) EXTRA=0; shift ;;
     --app) APP=$2; shift 2 ;;
     --copy-app) COPY_APPS+=("$2"); shift 2 ;;
     --min-faithful|--min-faithful-burst|--max-engine-bugs) CHECK_ARGS+=("$1" "$2"); shift 2 ;;
@@ -98,7 +101,7 @@ sleep 20   # let the GUI session settle
 log "installing VisKey + driver in the VM"
 (cd "$(dirname "$APP")" && tar czf - "$(basename "$APP")") | \
   vmx_in 'rm -rf ~/vk && mkdir -p ~/vk && cd ~/vk && tar xzf - && sudo rm -rf /Applications/VisKey.app && sudo cp -R VisKey.app /Applications/'
-(cd "$BUILD" && tar czf - VKDrive.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html) | vmx_in 'cd ~/vk && tar xzf -'
+(cd "$BUILD" && tar czf - VKDrive.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html seed_history.sh) | vmx_in 'cd ~/vk && tar xzf -'
 for a in ${COPY_APPS[@]+"${COPY_APPS[@]}"}; do
   log "copying $(basename "$a") into the VM"
   (cd "$(dirname "$a")" && tar czf - "$(basename "$a")") | \
@@ -130,6 +133,16 @@ vmx 'D="defaults write org.viskey.inputmethod"
   open /Applications/VisKey.app'
 sleep 3
 
+# Address bars: a typed-URL history whose hosts are Telex prefixes of corpus words, so inline
+# completions show up while VisKey rewrites those words.
+SEED=""
+case ",$APPS," in *,safari-url,*) SEED="$SEED safari" ;; esac
+case ",$APPS," in *,chrome-url,*) SEED="$SEED chrome" ;; esac
+if [ -n "$SEED" ]; then
+  log "seeding browser history:$SEED"
+  vmx "sh ~/vk/seed_history.sh $SEED"
+fi
+
 # --- 4. typing runs -------------------------------------------------------------------------
 rm -f "$HERE"/results/*.jsonl
 log "typing: $APPS at $DELAYS ms"
@@ -140,6 +153,15 @@ if [ -n "$SPOTLIGHT_DELAYS" ]; then
     --corpus "$HERE/corpus_autocomplete.tsv"
 fi
 
+if [ "$EXTRA" = 1 ]; then
+  # Text changed behind VisKey's back during a pause (AX cross-check), focus moved inside an app
+  # without a key/click (AX focus observer), and VisKey's main thread blocked while typing.
+  log "typing: AX cross-check (TextEdit, Safari), focus change (Safari), main-thread stalls (TextEdit)"
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari --delays 30 --corpus "$HERE/corpus_axcheck.tsv" --variant axcheck
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps safari --delays 30 --corpus "$HERE/corpus_focus.tsv" --variant focus
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30 --stall 1500 --variant stall
+fi
+
 # VNI last: run_matrix switches VisKey's input method for the whole VM
 if [ "$VNI" = 1 ]; then
   log "typing: TextEdit, VNI corpus, 30 ms"
@@ -148,6 +170,4 @@ fi
 
 # --- 5. verdict -----------------------------------------------------------------------------
 log "results"
-# Spotlight's inline completion still races the injected Backspace (known issue, needs the
-# AX-selection-aware replacement): reported, not failing.
-python3 "$HERE/analyze.py" --check -v --informative spotlight ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"}
+python3 "$HERE/analyze.py" --check -v ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"}

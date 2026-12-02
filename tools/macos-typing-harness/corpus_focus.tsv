@@ -1,0 +1,3 @@
+# Focus moved to another field inside the app without a key or click VisKey sees (Phase 1.4): Safari test page.
+fc01	{AXFOCUS:AXTextField}{CLEAR}{AXFOCUS:AXTextArea}{CLEAR}vieet{SLEEP:200}{AXFOCUS:AXTextField}{SLEEP:500}j	j	focus
+fc02	{AXFOCUS:AXTextField}{CLEAR}{AXFOCUS:AXTextArea}{CLEAR}tooi{SLEEP:200}{AXFOCUS:AXTextField}{SLEEP:500}s	s	focus

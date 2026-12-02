@@ -87,12 +87,23 @@ def run_one(args, app, cases, delay, sim):
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"
     vm(args, 'rm -f /tmp/vkrun.out; open --stdout /tmp/vkrun.out --stderr /tmp/vkrun.err ~/vk/VKDrive.app --args run '
              f'$HOME/vk/cases.jsonl {delay} {args.settle} {q(prof["clear"])} {q(prof["prefix"])} {q(prof.get("role", ""))} {q(prof.get("readfile", ""))}')
+    staller = None
+    if args.stall:
+        # Blocks VisKey's main thread for --stall ms every --stall-gap ms while the run types
+        # (VisKey must run with `debugStallHook` on; vm_e2e/run_matrix set it).
+        js = ("ObjC.import('Foundation');$.NSDistributedNotificationCenter.defaultCenter."
+              f"postNotificationNameObjectUserInfoDeliverImmediately('org.viskey.debug.stall','{args.stall}',$(),true)")
+        loop = f"while true; do osascript -l JavaScript -e \"{js}\" >/dev/null; sleep {(args.stall + args.stall_gap) / 1000:.2f}; done"
+        staller = subprocess.Popen(['tart', 'exec', args.vm, 'sh', '-c', loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.time()
     while True:
         out, _ = vm(args, 'cat /tmp/vkrun.out 2>/dev/null')
         if out.rstrip().endswith('DONE') or time.time() - t0 > args.max_wait:
             break
         time.sleep(5)
+    if staller:
+        staller.kill()
+        vm(args, "pkill -f 'org.viskey.debug.stall' ; pkill -f 'while true; do osascript' ; true")
     got = {}
     for l in out.splitlines():
         if l.startswith('{'):
@@ -130,13 +141,16 @@ def main():
     ap.add_argument('--settle', type=int, default=400)
     ap.add_argument('--variant', default='', help='label stored with results, e.g. autocorrect-on')
     ap.add_argument('--max-wait', type=int, default=1500)
+    ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
+    ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
     args = ap.parse_args()
     corpus = args.corpus or os.path.join(HERE, f'corpus_{args.im}.tsv')
     cases = load_corpus(corpus)
     if args.only:
         sel = set(args.only.split(','))
         cases = [c for c in cases if c['id'] in sel or c['tag'] in sel]
-    vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
+    vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
+             f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
     sim = simulate(cases, args.im)
     for app in args.apps.split(','):
         for d in args.delays.split(','):
