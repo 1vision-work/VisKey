@@ -400,6 +400,24 @@ private:
         return r;
     }
 
+    // Uppercase for every letter a Vietnamese macro expansion can contain:
+    // ASCII, Latin-1 (à, é, ô...), ă đ ĩ ũ ơ ư, and Latin Extended Additional (ạ..ỹ).
+    static char32_t to_upper_vi(char32_t c) {
+        if (c >= U'a' && c <= U'z') return c - (U'a' - U'A');
+        if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 0x20;
+        switch (c) {
+            case U'ă': return U'Ă';
+            case U'đ': return U'Đ';
+            case U'ĩ': return U'Ĩ';
+            case U'ũ': return U'Ũ';
+            case U'ơ': return U'Ơ';
+            case U'ư': return U'Ư';
+            default: break;
+        }
+        if (c >= 0x1EA1 && c <= 0x1EF9 && (c & 1)) return c - 1;
+        return c;
+    }
+
     static std::string apply_case_pattern(const std::string& source, const std::string& target) {
         bool all_upper = !source.empty();
         for (char c : source) {
@@ -410,34 +428,11 @@ private:
         }
         std::u32string t32 = utf8_to_u32(target);
         if (all_upper) {
-            for (char32_t& c : t32) {
-                if (c >= U'a' && c <= U'z') c -= (U'a' - U'A');
-                else if (c == U'đ') c = U'Đ';
-                else if (c == U'ư') c = U'Ư';
-                else if (c == U'ơ') c = U'Ơ';
-                else if (c == U'ô') c = U'Ô';
-                else if (c == U'ê') c = U'Ê';
-                else if (c == U'â') c = U'Â';
-                else if (c == U'ă') c = U'Ă';
-                else if (c == U'ờ') c = U'Ờ';
-                else if (c == U'ớ') c = U'Ớ';
-                else if (c == U'ợ') c = U'Ợ';
-                else if (c == U'ừ') c = U'Ừ';
-                else if (c == U'ứ') c = U'Ứ';
-                else if (c == U'ự') c = U'Ự';
-                else if (c == U'ồ') c = U'Ồ';
-                else if (c == U'ố') c = U'Ố';
-                else if (c == U'ộ') c = U'Ộ';
-                else if (c == U'ề') c = U'Ề';
-                else if (c == U'ế') c = U'Ế';
-                else if (c == U'ệ') c = U'Ệ';
-            }
+            for (char32_t& c : t32) c = to_upper_vi(c);
             return u32_to_utf8(t32);
         }
         if (!source.empty() && std::isupper(static_cast<unsigned char>(source[0])) && !t32.empty()) {
-            char32_t& c = t32[0];
-            if (c >= U'a' && c <= U'z') c -= (U'a' - U'A');
-            else if (c == U'đ') c = U'Đ';
+            t32[0] = to_upper_vi(t32[0]);
             return u32_to_utf8(t32);
         }
         return target;
@@ -870,7 +865,8 @@ private:
 
         // 4b. Horn/Breve (Telex 'w' or VNI '7', '8')
         if ((im == "telex" && ch_lower == U'w') || (im == "vni" && (ch == U'7' || ch == U'8'))) {
-            if (im == "telex" && last_modifier_key_ == U'w') {
+            // Repeated horn/breve key (Telex 'ww', VNI '77' / '88') undoes the mark and leaves one literal key
+            if ((im == "telex" && last_modifier_key_ == U'w') || (im == "vni" && last_modifier_key_ == ch)) {
                 // 'ư' produced by a standalone 'w' (ww, tww) turns back into that literal 'w'
                 const size_t nraw = raw_keys_.size();
                 const int last = static_cast<int>(chars_.size()) - 1;

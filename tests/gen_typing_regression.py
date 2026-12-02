@@ -154,7 +154,22 @@ STANDALONE_CASES = [
 ]
 
 # Same rules in VNI
-VNI_EXTRA_CASES = [("d9", "đ"), ("D9", "Đ"), ("d99", "d9")]
+VNI_EXTRA_CASES = [
+    ("d9", "đ"), ("D9", "Đ"), ("d99", "d9"),
+    # doubled mark key escapes like Telex (aaa -> aa, aww -> aw, chuoww -> chuow)
+    ("a66", "a6"), ("o77", "o7"), ("u77", "u7"), ("a88", "a8"), ("thu77", "thu7"),
+    ("thuo77", "thuo7"), ("chuo77", "chuo7"), ("thuong77", "thuong7"), ("Thuo77", "Thuo7"),
+    ("THUO77", "THUO7"),
+]
+
+# Telex twins of the VNI horn escapes above
+TELEX_EXTRA_CASES = [("thuoww", "thuow"), ("Thuoww", "Thuow"), ("THUOWW", "THUOW")]
+
+# Default macros: the expansion follows the case of the typed shorthand.
+MACRO_CASES = [
+    ("uh", "ừ"), ("Uh", "Ừ"), ("UH", "Ừ"), ("dc", "được"), ("Dc", "Được"), ("DC", "ĐƯỢC"),
+    ("ko", "không"), ("Ko", "Không"), ("KO", "KHÔNG"), ("Vn", "Việt Nam"), ("VN", "VIỆT NAM"),
+]
 
 # Backspace ("\\b" in the TSV) inside a word, including after an escape.
 BACKSPACE_CASES = [
@@ -331,6 +346,11 @@ def build_cases():
         add("telex", w, w)
         add("telex", w[0].upper() + w[1:], w[0].upper() + w[1:])
     for keys, expected in VNI_EXTRA_CASES:
+        add("vni", keys, expected)
+    for keys, expected in TELEX_EXTRA_CASES:
+        add("telex", keys, expected)
+    for keys, expected in MACRO_CASES:
+        add("telex", keys, expected)
         add("vni", keys, expected)
     # Without auto-restore, an English word that is not touched by Telex stays as typed,
     # and a Vietnamese reading stays Vietnamese.
