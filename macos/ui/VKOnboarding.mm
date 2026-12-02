@@ -340,6 +340,31 @@ static NSAttributedString *VKRich(NSArray<NSArray *> *segments, CGFloat size, NS
     VKSetOrigin(note, 48, NSMaxY(field.frame) + 14);
     [self.rightPanel addSubview:note];
 
+    // macOS autocorrect & co. rewrite Vietnamese typed through VisKey ("đi" -> "dì"): say so and
+    // offer the settings pane. VisKey never changes these global settings itself.
+    NSArray<NSString *> *subs = [self.model activeTextSubstitutions];
+    if (subs.count > 0) {
+        CGFloat by = NSMaxY(note.frame) + 16;
+        VKButton *open = [VKButton buttonWithTitle:@"Mở cài đặt" symbol:nil style:VKButtonStyleSecondary];
+        open.trailingSymbolName = @"arrow.up.right";
+        open.font = VKFont(13, NSFontWeightSemibold);
+        CGFloat ow = [open fittingWidth];
+        NSString *msg = [NSString stringWithFormat:@"macOS đang bật %@ — có thể đổi chữ tiếng Việt bạn gõ (đi → dì). "
+                                                   @"Nên tắt trong Bàn phím → Nhập văn bản → Sửa.",
+                                                   [[subs componentsJoinedByString:@", "] lowercaseString]];
+        NSTextField *wl = VKWrapLabel(msg, VKFont(13, NSFontWeightRegular), VKTheme.warning, W - 34 - ow - 28);
+        CGFloat bh = MAX(NSHeight(wl.frame) + 24, 48);
+        VKBox *banner = [[VKBox alloc] initWithFrame:NSMakeRect(48, by, W, bh) fill:VKTheme.warningTint radius:10];
+        [self.rightPanel addSubview:banner];
+        VKBox *dot = [[VKBox alloc] initWithFrame:NSMakeRect(16, 18, 8, 8) fill:VKTheme.warning radius:4];
+        [banner addSubview:dot];
+        VKSetOrigin(wl, 34, 12);
+        [banner addSubview:wl];
+        open.frame = NSMakeRect(W - 14 - ow, (bh - 32) / 2, ow, 32);
+        open.onClick = ^{ [weakSelf.model.actions vk_openTextInputSettings]; };
+        [banner addSubview:open];
+    }
+
     VKButton *back = [self addButton:@"Quay lại" style:VKButtonStyleSecondary trailing:nil];
     back.onClick = ^{ [weakSelf showStep:2]; };
     VKButton *start = [self addButton:@"Bắt đầu" style:VKButtonStylePrimary trailing:nil];

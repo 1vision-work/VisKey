@@ -47,6 +47,7 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (assign, nonatomic) BOOL snapshotMode;
 @property (assign, nonatomic) BOOL lastTrusted;
 @property (assign, nonatomic) BOOL loggedTapFailure;
+@property (copy, nonatomic) NSArray<NSString *> *lastTextSubstitutions;
 
 - (void)toggleVietnameseMode:(id)sender;
 - (void)toggleInputMethod:(id)sender;
@@ -100,15 +101,53 @@ static std::string VKAsciiLower(const std::string &s) {
     return r;
 }
 
-static void sendReplacementEvents(int backspaces, const std::string &commitText, bool needAutocompleteFix) {
+// Bundle id of the frontmost app, kept up to date by -handleActiveAppChanged: so the event tap
+// never has to ask NSWorkspace while a key is waiting (main thread, same as the tap).
+static NSString *gFrontBundle = @"";
+
+/// Bundle id of the app that owns keyboard focus. Usually the frontmost app, but not for panels
+/// such as Spotlight, which take focus while the app behind them stays frontmost. Asked over
+/// Accessibility (time-boxed) only when a replacement may need the autocomplete fix.
+static NSString *VKFocusedAppBundle(void) {
+    static AXUIElementRef systemWide = NULL;
+    if (!systemWide) {
+        systemWide = AXUIElementCreateSystemWide();
+        AXUIElementSetMessagingTimeout(systemWide, 0.05f);
+    }
+    CFTypeRef app = NULL;
+    NSString *bundle = nil;
+    if (AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute, &app) == kAXErrorSuccess && app) {
+        pid_t pid = 0;
+        if (AXUIElementGetPid((AXUIElementRef)app, &pid) == kAXErrorSuccess) {
+            bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier;
+        }
+        CFRelease(app);
+    }
+    return bundle ?: gFrontBundle;
+}
+
+// Replacement events are posted through the tap proxy of the key being handled, so they enter
+// the event stream right where that key was and stay ahead of keys already queued behind it.
+// (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
+// keys overtook the injected Backspaces/text and garbled the word: "Tooi ddi" -> "Tôọ di".)
+static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const std::string &commitText,
+                                  bool needAutocompleteFix) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     if (!source) return;
+
+    auto post = [&](CGEventRef ev) {
+        if (proxy) {
+            CGEventTapPostEvent(proxy, ev);
+        } else {
+            CGEventPost(kCGSessionEventTap, ev);
+        }
+    };
 
     auto postKey = [&](CGKeyCode keyCode, bool keyDown) {
         CGEventRef ev = CGEventCreateKeyboardEvent(source, keyCode, keyDown);
         CGEventSetFlags(ev, 0); // a held Shift/Option must not turn Delete into another combo
         CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kVisKeyEventMagic);
-        CGEventPost(kCGSessionEventTap, ev);
+        post(ev);
         CFRelease(ev);
     };
 
@@ -121,8 +160,8 @@ static void sendReplacementEvents(int backspaces, const std::string &commitText,
         CGEventSetIntegerValueField(up,   kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventKeyboardSetUnicodeString(down, len, chars);
         CGEventKeyboardSetUnicodeString(up,   len, chars);
-        CGEventPost(kCGSessionEventTap, down);
-        CGEventPost(kCGSessionEventTap, up);
+        post(down);
+        post(up);
         CFRelease(down);
         CFRelease(up);
     };
@@ -151,7 +190,19 @@ static void sendReplacementEvents(int backspaces, const std::string &commitText,
     CFRelease(source);
 }
 
-static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType type, CGEventRef event, void * /*refcon*/) {
+/// Whether this replacement should be preceded by the U+202F autocomplete fix: only when the
+/// focused field belongs to an app with inline completion (Spotlight, browser omniboxes, Excel).
+/// Elsewhere the extra U+202F + Delete pair is pure overhead (more events, extra undo steps).
+static bool VKNeedsAutocompleteFix(const viskey::KeyProcessResult &res) {
+    if (res.backspaces <= 0 || !gEngine.config().fix_autocomplete) return false;
+    if (!res.autocomplete_fix_needed && res.backspaces != 1) return false;
+    NSSet<NSString *> *bundles = gController.autocompleteBundles;
+    if ([bundles containsObject:gFrontBundle]) return true;
+    // Spotlight & similar panels have focus without being the frontmost app.
+    return [bundles containsObject:VKFocusedAppBundle()];
+}
+
+static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         if (gController && gController.eventTap) {
             CGEventTapEnable(gController.eventTap, true);
@@ -218,7 +269,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
         auto res = gEngine.process_backspace();
         gLastRawWord = res.raw_word;
         if (res.handled) {
-            sendReplacementEvents(res.backspaces, res.commit_text, res.autocomplete_fix_needed);
+            sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
             return NULL;
         }
         return event;
@@ -268,11 +319,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
         return event;
     }
 
-    NSString *frontBundle = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier ?: @"";
-    bool isAutocompleteApp = [gController.autocompleteBundles containsObject:frontBundle];
-    bool useFix = res.autocomplete_fix_needed || (gEngine.config().fix_autocomplete && isAutocompleteApp && res.backspaces == 1);
-
-    sendReplacementEvents(res.backspaces, res.commit_text, useFix);
+    sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
     return NULL;
 }
 
@@ -320,6 +367,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
     self.model.actions = self;
     [VKModel setShared:self.model];
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    gFrontBundle = [front.bundleIdentifier copy] ?: @"";
     if (front.bundleIdentifier && ![front.bundleIdentifier isEqualToString:[self ownBundleId]]) {
         self.model.currentAppBundleId = front.bundleIdentifier;
         self.model.currentAppName = front.localizedName;
@@ -438,7 +486,10 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
 - (void)permissionTick {
     BOOL trusted = AXIsProcessTrusted() ? YES : NO;
     if (trusted && !self.eventTap) [self setupEventTap];
-    if (trusted != self.lastTrusted) {
+    NSArray<NSString *> *subs = [self.model activeTextSubstitutions];
+    BOOL subsChanged = self.lastTextSubstitutions && ![subs isEqualToArray:self.lastTextSubstitutions];
+    self.lastTextSubstitutions = subs;
+    if (trusted != self.lastTrusted || subsChanged) {
         self.lastTrusted = trusted;
         [self.model notifyEnvironmentChanged];
     }
@@ -609,6 +660,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
     resetEngine();
     NSRunningApplication *app = notification.userInfo[NSWorkspaceApplicationKey];
     NSString *bundleId = app.bundleIdentifier;
+    gFrontBundle = [bundleId copy] ?: @"";
     if (!bundleId || [bundleId isEqualToString:[self ownBundleId]]) return;
     self.model.currentAppBundleId = bundleId;
     self.model.currentAppName = app.localizedName;
@@ -694,6 +746,15 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
     NSDictionary *options = @{(__bridge id)kAXTrustedCheckOptionPrompt: @YES};
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
     NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+    if (url) [[NSWorkspace sharedWorkspace] openURL:url];
+}
+
+- (void)vk_openTextInputSettings {
+    if (self.snapshotMode) return;
+    // macOS 13+: Keyboard settings (Text Input → Edit… holds autocorrect & co.); older: Keyboard → Text.
+    NSString *u = @"x-apple.systempreferences:com.apple.preference.keyboard?Text";
+    if (@available(macOS 13.0, *)) u = @"x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
+    NSURL *url = [NSURL URLWithString:u];
     if (url) [[NSWorkspace sharedWorkspace] openURL:url];
 }
 

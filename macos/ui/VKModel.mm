@@ -415,6 +415,7 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
     self.demoAccessibilityTrusted = @NO;
     self.demoSystemCtrlSpace = @YES;
     self.demoSecureInput = @NO;
+    self.demoTextSubstitutions = @[];
     self.demoRunningFrontmost = @YES;
 
     // Fixed demo stamp (19/10/2026 08:30 local time) and result; nothing is fetched in demo mode.
@@ -679,6 +680,24 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
 - (BOOL)secureInputActive {
     if (self.demoSecureInput) return self.demoSecureInput.boolValue;
     return IsSecureEventInputEnabled() ? YES : NO;
+}
+
+/// A boolean in NSGlobalDomain; a key that was never written means the macOS default ("on").
+static BOOL VKGlobalPrefOn(CFStringRef key) {
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue(key, kCFPreferencesAnyApplication));
+    return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : YES;
+}
+
+- (NSArray<NSString *> *)activeTextSubstitutions {
+    if (self.demoTextSubstitutions) return self.demoTextSubstitutions;
+    // The switches of System Settings → Keyboard → Text Input → Edit.
+    NSMutableArray<NSString *> *on = [NSMutableArray array];
+    if (VKGlobalPrefOn(CFSTR("NSAutomaticSpellingCorrectionEnabled")) ||
+        VKGlobalPrefOn(CFSTR("WebAutomaticSpellingCorrectionEnabled"))) [on addObject:@"Tự sửa chính tả"];
+    if (VKGlobalPrefOn(CFSTR("NSAutomaticCapitalizationEnabled"))) [on addObject:@"Tự viết hoa"];
+    if (VKGlobalPrefOn(CFSTR("NSAutomaticTextCompletionEnabled"))) [on addObject:@"Gợi ý hoàn thành chữ"];
+    if (VKGlobalPrefOn(CFSTR("NSAutomaticPeriodSubstitutionEnabled"))) [on addObject:@"Thêm dấu chấm khi nhấn đúp phím cách"];
+    return on;
 }
 
 - (BOOL)isRunningFrontmost:(NSString *)bundleId {

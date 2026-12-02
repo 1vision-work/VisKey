@@ -11,6 +11,9 @@
 @property (nonatomic, strong) VKButton *axButton;
 @property (nonatomic, strong) VKIconTile *secureTile;
 @property (nonatomic, strong) NSTextField *secureSubtitle;
+@property (nonatomic, strong) VKIconTile *textTile;
+@property (nonatomic, strong) NSTextField *textSubtitle;
+@property (nonatomic, strong) VKButton *textButton;
 @end
 
 @implementation VKPrivacyPage
@@ -43,10 +46,10 @@
 - (void)build {
     __weak VKPrivacyPage *weakSelf = self;
     CGFloat pad = kVKPagePad, W = self.contentWidth;
-    self.keywords = @"quyền bảo mật trợ năng accessibility secure input riêng tư";
+    self.keywords = @"quyền bảo mật trợ năng accessibility secure input riêng tư tự sửa chính tả autocorrect viết hoa";
     CGFloat y = [self addTitle:@"Quyền & Bảo mật" subtitle:nil];
 
-    VKBox *card = [self addCard:NSMakeRect(pad, y - 4, W, 76 * 2 + 2)];
+    VKBox *card = [self addCard:NSMakeRect(pad, y - 4, W, 76 * 3 + 2)];
     self.axButton = [VKButton buttonWithTitle:@"Mở Cài đặt hệ thống" symbol:nil style:VKButtonStylePrimary];
     self.axButton.trailingSymbolName = @"arrow.up.right";
     self.axButton.font = VKFont(13.5, NSFontWeightSemibold);
@@ -62,9 +65,22 @@
     [axRow addSubview:self.axButton];
 
     [self statusRowInCard:card y:77 title:@"Secure Input (ô mật khẩu)" symbol:@"lock.shield"
-                     tile:&tile subtitle:&sub rightWidth:0 last:YES];
+                     tile:&tile subtitle:&sub rightWidth:0 last:NO];
     self.secureTile = tile;
     self.secureSubtitle = sub;
+
+    // macOS autocorrect & co. rewrite Vietnamese typed through VisKey ("đi" -> "dì").
+    self.textButton = [VKButton buttonWithTitle:@"Mở cài đặt Bàn phím" symbol:nil style:VKButtonStyleSecondary];
+    self.textButton.trailingSymbolName = @"arrow.up.right";
+    self.textButton.font = VKFont(13.5, NSFontWeightSemibold);
+    CGFloat tbw = [self.textButton fittingWidth];
+    VKControlView *textRow = [self statusRowInCard:card y:153 title:@"Tự sửa chữ của macOS" symbol:@"textformat.abc"
+                                              tile:&tile subtitle:&sub rightWidth:tbw last:YES];
+    self.textTile = tile;
+    self.textSubtitle = sub;
+    self.textButton.frame = NSMakeRect(textRow.frame.size.width - 22 - tbw, 21, tbw, 34);
+    self.textButton.onClick = ^{ [weakSelf.model.actions vk_openTextInputSettings]; };
+    [textRow addSubview:self.textButton];
 
     y = NSMaxY(card.frame) + 24;
     [self addSectionLabel:@"QUYỀN RIÊNG TƯ" x:pad y:y];
@@ -117,6 +133,18 @@
     self.secureSubtitle.stringValue = secure ? @"Đang tạm dừng vì một ứng dụng bật Secure Input"
                                              : @"Khi bạn nhập mật khẩu, macOS bật Secure Input và VisKey tự nhường quyền.";
     self.secureSubtitle.textColor = secure ? VKTheme.warning : VKTheme.textSecondary;
+
+    NSArray<NSString *> *subs = [m activeTextSubstitutions];
+    BOOL rewrites = subs.count > 0;
+    self.textTile.fillColor = rewrites ? VKTheme.warningTint : VKTheme.accentTint;
+    self.textTile.tintColor = rewrites ? VKTheme.warning : VKTheme.accentText;
+    self.textTile.needsDisplay = YES;
+    self.textSubtitle.stringValue = rewrites ? @"Đang bật — macOS có thể đổi chữ tiếng Việt (đi → dì). Nên tắt."
+                                             : @"Đã tắt — macOS không tự sửa chữ tiếng Việt bạn gõ.";
+    self.textSubtitle.toolTip = rewrites ? [@"Đang bật: " stringByAppendingString:[subs componentsJoinedByString:@", "]] : nil;
+    self.textSubtitle.textColor = rewrites ? VKTheme.warning : VKTheme.accentText;
+    self.textButton.style = rewrites ? VKButtonStylePrimary : VKButtonStyleSecondary;
+    self.textButton.needsDisplay = YES;
 }
 
 - (void)environmentChanged {

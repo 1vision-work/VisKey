@@ -83,6 +83,7 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 - (void)vk_setLaunchAtLogin:(BOOL)on;
 - (void)vk_setRuleForCurrentApp:(VKAppMode)mode;
 - (void)vk_requestAccessibility;               // prompt + open System Settings
+- (void)vk_openTextInputSettings;              // System Settings → Keyboard → Text Input (autocorrect etc.)
 - (void)vk_hotkeyRecordingChanged:(BOOL)recording;
 - (void)vk_closePopover;
 - (void)vk_quit;
@@ -147,6 +148,7 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 @property (nonatomic, strong, nullable) NSNumber *demoAccessibilityTrusted;
 @property (nonatomic, strong, nullable) NSNumber *demoSystemCtrlSpace;
 @property (nonatomic, strong, nullable) NSNumber *demoSecureInput;
+@property (nonatomic, strong, nullable) NSArray<NSString *> *demoTextSubstitutions;
 @property (nonatomic, strong, nullable) NSNumber *demoRunningFrontmost;
 
 - (void)load;
@@ -186,6 +188,10 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 - (BOOL)systemUsesCtrlSpace;     // macOS "Select the previous input source" = ⌃Space and enabled
 - (BOOL)hasHotkeyConflict;
 - (BOOL)secureInputActive;
+/// macOS text features that rewrite what VisKey types (autocorrect turns "đi" into "dì",
+/// auto-capitalise, text completion, ". " on double space), as Vietnamese labels. Empty when all
+/// are off. Read-only: VisKey never changes these global settings itself.
+- (NSArray<NSString *> *)activeTextSubstitutions;
 - (BOOL)isRunningFrontmost:(NSString *)bundleId;
 
 // Text helpers
