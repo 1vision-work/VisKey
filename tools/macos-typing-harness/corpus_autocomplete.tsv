@@ -1,0 +1,15 @@
+# Spotlight: app-name inline completion collides with Telex edits
+sp01	tee	tê	ac
+sp02	Tees	Tế	ac
+sp03	saa	sâ	ac
+sp04	noo	nô	ac
+sp05	maa	mâ	ac
+sp06	Vieetj	Việt	ac
+sp07	ddi	đi	ac
+sp08	caf	cà	ac
+sp09	nguwowif	người	ac
+sp10	tieengs vieetj	tiếng việt	ac
+sp11	phaanf meemf	phần mềm	ac
+sp12	safari	safari	ac
+sp13	notes	notes	ac
+sp14	termi	termi	ac

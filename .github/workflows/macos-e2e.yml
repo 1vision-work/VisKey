@@ -1,0 +1,69 @@
+# VisKey macOS end-to-end typing test in a Tart VM. MIT License, 1VISION.
+#
+# Runs the real VisKey.app inside a throw-away clone of a Tart macOS image, types the corpus in
+# TextEdit / Safari / Chrome / VS Code (+ Spotlight) with HID-level key events and fails when
+# the text in the apps differs from what the engine produced. See tools/macos-typing-harness/README.md.
+#
+# Needs a SELF-HOSTED runner on an Apple Silicon Mac with Tart and a suitable base image
+# (labels: self-hosted, macOS, ARM64, tart). Until such a runner is registered this workflow is
+# manual only (workflow_dispatch); GitHub-hosted runners cannot host Tart VMs.
+name: macOS E2E typing (Tart)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: "Tart base VM (logged-in GUI, tart guest agent, SIP off)"
+        default: "adk-base"
+      apps:
+        description: "Apps to type into"
+        default: "textedit,safari,chrome,vscode"
+      delays:
+        description: "Key delays in ms (0 = back-to-back)"
+        default: "30,0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-e2e-tart
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: Typing E2E
+    runs-on: [self-hosted, macOS, ARM64, tart]
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine tests (fast fail before booting a VM)
+        run: |
+          clang++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_typing_regression.cpp -o /tmp/test_typing_regression
+          /tmp/test_typing_regression
+          clang++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_engine_properties.cpp -o /tmp/test_engine_properties
+          /tmp/test_engine_properties
+
+      - name: Typing E2E in a Tart clone
+        env:
+          BASE_IMAGE: ${{ inputs.base_image }}
+          APPS: ${{ inputs.apps }}
+          DELAYS: ${{ inputs.delays }}
+        run: |
+          COPY=()
+          for a in "/Applications/Google Chrome.app" "/Applications/Visual Studio Code.app"; do
+            if [ -d "$a" ]; then COPY+=(--copy-app "$a"); fi
+          done
+          nice -n 10 tools/macos-typing-harness/vm_e2e.sh \
+            --base "$BASE_IMAGE" \
+            --apps "$APPS" \
+            --delays "$DELAYS" \
+            ${COPY[@]+"${COPY[@]}"}
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-e2e-results
+          path: tools/macos-typing-harness/results/
+          if-no-files-found: ignore

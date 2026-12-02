@@ -1,0 +1,60 @@
+// vksim.cpp — replays harness key tokens through the real C++ engine exactly the way
+// macos/VisKeyApp.mm drives it, against an in-memory "screen" (text + caret), so in-app
+// output can be compared with what the engine alone would produce.
+// Build: clang++ -std=c++17 -O2 vksim.cpp -o vksim
+// Usage: vksim <telex|vni> < cases.tsv      (id \t keys \t expected)  -> id \t sim
+#include "../../core/viskey_engine.hpp"
+#include <iostream>
+#include <sstream>
+
+int main(int argc, char **argv) {
+    std::string im = argc > 1 ? argv[1] : "telex";
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ss(line);
+        std::string id, keys;
+        std::getline(ss, id, '\t');
+        std::getline(ss, keys, '\t');
+        viskey::EngineConfig cfg;
+        cfg.input_method = im;
+        cfg.macros["chxh"] = "Cộng hòa xã hội chủ nghĩa Việt Nam";
+        viskey::VisKeyEngine eng(cfg);
+        std::u32string screen;
+        size_t caret = 0;
+        auto apply = [&](int bs, const std::string &commit) {
+            for (int i = 0; i < bs && caret > 0; ++i) { screen.erase(caret - 1, 1); caret--; }
+            auto u = viskey::utf8_to_u32(commit);
+            screen.insert(caret, u); caret += u.size();
+        };
+        for (size_t i = 0; i < keys.size(); ++i) {
+            char c = keys[i];
+            if (c == '{') {
+                size_t e = keys.find('}', i);
+                std::string t = keys.substr(i + 1, e - i - 1);
+                i = e;
+                if (t == "BS" || t.rfind("BSREP:", 0) == 0) {
+                    int n = t == "BS" ? 1 : 1 + std::stoi(t.substr(6));
+                    for (int k = 0; k < n; ++k) {
+                        auto r = eng.process_backspace();
+                        if (r.handled) apply(r.backspaces, r.commit_text);
+                        else if (caret > 0) { screen.erase(caret - 1, 1); caret--; }
+                    }
+                } else if (t == "SPACE") {
+                    auto r = eng.process_key(' ');
+                    if (r.handled) apply(r.backspaces, r.commit_text); else apply(0, " ");
+                } else if (t == "ENTER") { eng.reset(); apply(0, "\n"); }
+                else if (t == "LEFT") { eng.reset(); if (caret > 0) caret--; }
+                else if (t == "RIGHT") { eng.reset(); if (caret < screen.size()) caret++; }
+                else if (t == "HOME") { eng.reset(); caret = 0; }
+                else if (t == "END" || t == "CLICK") { eng.reset(); caret = screen.size(); }
+                else if (t == "SHIFTDOWN" || t == "SHIFTUP" || t.rfind("SLEEP:", 0) == 0) {}
+                else { eng.reset(); }  // CMD+/CTRL+/ESC/TAB: engine reset, no text effect modelled
+                continue;
+            }
+            auto r = eng.process_key(c);
+            if (r.handled) apply(r.backspaces, r.commit_text); else apply(0, std::string(1, c));
+        }
+        { std::string o = viskey::u32_to_utf8(screen), esc; for (char ch : o) { if (ch == 0x0a) esc += "\\n"; else esc += ch; } std::cout << id << "\t" << esc << "\n"; }
+    }
+}
