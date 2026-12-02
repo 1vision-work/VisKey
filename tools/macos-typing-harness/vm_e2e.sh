@@ -111,7 +111,8 @@ vmx 'sh ~/vk/grant_tcc.sh >/dev/null && sh ~/vk/set_autocorrect.sh off'
 vmx 'mkdir -p "$HOME/Library/Application Support/Code/User" && cat > "$HOME/Library/Application Support/Code/User/settings.json" <<JSON
 { "workbench.startupEditor": "none", "workbench.welcomePage.walkthroughs.openOnInstall": false,
   "chat.disableAIFeatures": true, "security.workspace.trust.enabled": false, "update.mode": "none",
-  "telemetry.telemetryLevel": "off", "editor.accessibilitySupport": "on" }
+  "telemetry.telemetryLevel": "off", "editor.accessibilitySupport": "on",
+  "files.saveConflictResolution": "overwriteFileOnDisk", "files.hotExit": "off" }
 JSON'
 vmx 'D="defaults write org.viskey.inputmethod"
   $D vietnameseEnabled -bool true; $D smartPerAppMode -bool false; $D inputMethod telex

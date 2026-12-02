@@ -30,7 +30,9 @@ APPS = {
                        clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'terminal': dict(setup='open -a Terminal; sleep 3', bundle='com.apple.Terminal',
                      clear='{CTRL+e}{CTRL+u}{CMD+k}', prefix='', extract='lastline', single_line=True, role='AXTextArea'),
-    'vscode': dict(setup='printf "" > ~/vk/t.txt; open -a "Visual Studio Code" ~/vk/t.txt; sleep 15', bundle='com.microsoft.VSCode', clear='{CLEAR}', prefix='', role='AXTextArea',
+    # (VS Code is never quit or the file truncated behind its back: files.saveConflictResolution is
+    # set to overwriteFileOnDisk by vm_e2e.sh, and every case starts with Cmd-A/Backspace anyway)
+    'vscode': dict(setup='touch ~/vk/t.txt; open -a "Visual Studio Code" ~/vk/t.txt; sleep 15', bundle='com.microsoft.VSCode', clear='{CLEAR}', prefix='', role='AXTextArea',
                    readfile='~/vk/t.txt',    # Monaco exposes no AXValue: save + read the file
                    skip_ids={'e08'}),         # {CLICK} at the field's edge lands outside Monaco's text
     'spotlight': dict(setup='true', bundle=None, clear='{CLEAR}', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}{SLEEP:1500}', single_line=True,
