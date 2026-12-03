@@ -10,6 +10,10 @@ APP_VER="$(bash "$SCRIPT_DIR/viskey_version.sh")"
 APP_VER_NUMERIC="$(bash "$SCRIPT_DIR/viskey_version.sh" --numeric)"
 DMG_NAME="VisKey-${APP_VER}-macOS.dmg"
 DMG_PATH="$ROOT_DIR/$DMG_NAME"
+# --app-only: stop after building and ad-hoc signing build_macos/VisKey.app (no .dmg, no install
+# prompt). Used by scripts/release_macos_signed.sh, which re-signs with Developer ID.
+APP_ONLY=0
+[[ "${1:-}" == "--app-only" ]] && APP_ONLY=1
 
 echo "============================================================"
 echo "  VisKey - Trinh tao bo cai dat macOS (.app & .dmg)       "
@@ -80,6 +84,11 @@ fi
 
 # Ad-hoc codesign so macOS Gatekeeper & TCC Accessibility recognize the bundle cleanly
 codesign --force --deep --sign - "$APP_BUNDLE"
+
+if [[ "$APP_ONLY" == 1 ]]; then
+    echo " -> --app-only: $APP_BUNDLE"
+    exit 0
+fi
 
 echo "[4/4] Dong goi bo cai dat $DMG_NAME..."
 DMG_STAGE="$BUILD_DIR/dmg_stage"
