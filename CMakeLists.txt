@@ -64,6 +64,7 @@ if(APPLE)
         macos/ui/VKHUD.mm
         macos/ui/VKOnboarding.mm
         macos/ui/VKUpdate.mm
+        macos/ui/VKSparkle.mm
     )
     # Brand resources built by scripts/gen-brand-assets.sh (also copied by scripts/build_macos_installer.sh).
     set(VISKEY_MACOS_RESOURCES
@@ -89,6 +90,20 @@ if(APPLE)
         "-framework ApplicationServices"
         "-framework Carbon"
     )
+    # Sparkle (in-app updates) is optional here: after scripts/fetch_sparkle.sh the headers are used and
+    # the framework is copied into the bundle; it is loaded at run time, never linked. Without it the
+    # app falls back to the release-page update check. Release builds: scripts/build_macos_installer.sh.
+    file(GLOB VISKEY_SPARKLE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/.deps/sparkle-*")
+    if(VISKEY_SPARKLE_DIRS)
+        list(SORT VISKEY_SPARKLE_DIRS)
+        list(GET VISKEY_SPARKLE_DIRS -1 VISKEY_SPARKLE_DIR)
+        message(STATUS "VisKey: embedding Sparkle from ${VISKEY_SPARKLE_DIR}")
+        target_compile_options(VisKey PRIVATE "-F${VISKEY_SPARKLE_DIR}")
+        add_custom_command(TARGET VisKey POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks"
+            COMMAND ditto "${VISKEY_SPARKLE_DIR}/Sparkle.framework" "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework"
+            VERBATIM)
+    endif()
 endif()
 
 # 3. Native Windows Win32 Application Target (VisKey.exe)

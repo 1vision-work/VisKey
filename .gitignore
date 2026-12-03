@@ -25,3 +25,6 @@ viskey_cli
 *.pem
 *.key
 .env
+
+# Third-party downloads (scripts/fetch_sparkle.sh), checksum-pinned, never committed
+.deps/

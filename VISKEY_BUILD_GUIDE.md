@@ -24,7 +24,8 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `CMakeLists.txt` | File cấu hình hệ thống build CMake đa nền tảng (macOS & Linux). |
 | `Install_macOS.command` | File chạy tự động bằng cú nhấp đúp chuột trên macOS để test, build `VisKey.app` và tạo bộ cài `.dmg`. |
 | `scripts/build_macos_installer.sh` | Script build chuyên sâu cho macOS: biên dịch Universal Binary (`arm64` + `x86_64`), ký `codesign`, đóng gói `.dmg`. |
-| `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), chạy trên máy người ký (mục 3.5). |
+| `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), ký `.zip` cho Sparkle và tạo `appcast.xml`, chạy trên máy người ký (mục 3.5, 3.6). |
+| `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6). |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
 | `ibus-viskey_<phiên bản>_all.deb` | File cài đặt `.deb` đã được đóng gói sẵn cho họ Debian/Ubuntu. |
@@ -141,6 +142,61 @@ Kết quả: `VisKey-<phiên bản>-macOS.dmg`, `VisKey-<phiên bản>-macOS.zip
 **Về entitlements:** VisKey không cần entitlement nào. `CGEventTap` và Accessibility (`AXUIElement`) được cấp qua TCC khi người dùng bật VisKey trong *Privacy & Security → Accessibility*, không phải qua entitlement. App không gửi Apple Events, không nạp mã chưa ký, không dùng JIT. Nếu sau này cần thêm (ví dụ `com.apple.security.automation.apple-events`), phải thêm cả chuỗi mô tả tương ứng trong `Info.plist` (`NSAppleEventsUsageDescription`) và giải thích trong PR. Script sẽ báo lỗi nếu entitlements của app không còn rỗng, để việc thêm là có chủ ý.
 
 **Lưu ý:** bản ký Developer ID có chữ ký khác bản ad-hoc, nên người dùng đang dùng bản ad-hoc có thể phải bật lại quyền Accessibility một lần (`tccutil reset Accessibility org.viskey.inputmethod`).
+
+### 3.6. Phát hành bản cập nhật tự động (Sparkle 2)
+
+Trên macOS 12 trở lên, VisKey tự cập nhật bằng [Sparkle 2](https://sparkle-project.org): người dùng bấm **Kiểm tra cập nhật…** (menu VisKey, menu chuột phải ở biểu tượng thanh menu, trang *Giới thiệu*) hoặc dòng "Có bản mới" trong popover, rồi **Install Update** → Sparkle tải `.zip`, kiểm tra chữ ký EdDSA và chữ ký Apple, thay `VisKey.app` và khởi động lại. Kiểm tra tự động tối đa 1 lần/24 giờ, bật/tắt bằng công tắc *Tự động kiểm tra cập nhật*; khi tìm thấy bản mới ở chế độ nền, VisKey chỉ báo nhẹ (chấm ở thanh bên + dòng trong popover), không bật cửa sổ đè lên việc đang gõ. Nếu Sparkle không nạp được (macOS 11, hoặc bản build không có Sparkle) app quay về cách cũ (`VKUpdate.mm`: đọc danh sách release trên GitHub và mở trang tải về).
+
+**Thành phần:**
+
+| | |
+| :--- | :--- |
+| `scripts/fetch_sparkle.sh` | Tải Sparkle **2.10.1** (ghim phiên bản + SHA-256) vào `.deps/` (không commit). `build_macos_installer.sh` nhúng `Sparkle.framework` vào `Contents/Frameworks` (bỏ XPC services vì app không sandbox, theo tài liệu Sparkle). App nạp framework lúc chạy (`NSBundle`), không link trực tiếp. `VISKEY_NO_SPARKLE=1` để build không có Sparkle. |
+| `macos/Info.plist` | `SUFeedURL`, `SUPublicEDKey` (khóa **công khai**), `SUEnableAutomaticChecks`, `SUScheduledCheckInterval` = 86400, `SUVerifyUpdateBeforeExtraction`. |
+| `CFBundleVersion` | Số build nguyên tăng dần (`scripts/viskey_version.sh --build` = số commit, hoặc `VISKEY_BUILD_NUMBER`). Sparkle so sánh **số này**, không so sánh `1.1.0-beta.6` (bộ so sánh của Sparkle bỏ qua hậu tố pre-release). Phiên bản hiển thị vẫn là `CFBundleShortVersionString`. |
+| Appcast | `appcast.xml` trên nhánh **`appcast`** (nhánh mồ côi, chỉ chứa file này), phục vụ qua `https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml`. |
+| Kênh beta | Bản có dấu `-` (vd. `1.1.0-beta.6`) được ghi `<sparkle:channel>beta</sparkle:channel>`. Bản đang chạy là pre-release thì nhận cả kênh beta; bản ổn định chỉ nhận bản ổn định (trừ khi `defaults write org.viskey.inputmethod VKUpdateBetaChannel -bool YES`). |
+
+**Vì sao appcast nằm ở nhánh `appcast` mà không dùng `releases/latest/download/appcast.xml`:** URL "latest" của GitHub bỏ qua pre-release (hiện mọi bản VisKey đều là pre-release, nên URL đó trả 404), và mỗi release lại phải mang một bản appcast đầy đủ. Một file trên nhánh riêng có URL cố định, giữ được nhiều bản và cả kênh beta trong cùng một feed, cập nhật bằng một lệnh `gh api`, không cần bật GitHub Pages. Nhánh này không có code nên không ảnh hưởng `master`. (raw.githubusercontent.com cache khoảng 5 phút.)
+
+**Khóa EdDSA (một lần, trên máy người ký):**
+```bash
+bash scripts/fetch_sparkle.sh                      # in ra .deps/sparkle-2.10.1
+.deps/sparkle-2.10.1/bin/generate_keys -p          # in khóa công khai nếu đã có
+```
+Khóa riêng nằm trong **login keychain** (mục "Private key for signing Sparkle updates"), **không bao giờ** được commit, in ra hay gửi lên CI. Khóa công khai trong `macos/Info.plist` phải khớp với `generate_keys -p` (script phát hành kiểm tra điều này). Hãy sao lưu khóa riêng ở nơi an toàn (ví dụ trình quản lý mật khẩu, bằng `generate_keys -x <file>` rồi xóa file): **mất khóa này thì các bản đã cài không nhận được cập nhật nữa** (phải phát hành bản mới có khóa mới bằng tay).
+
+**Tạo nhánh `appcast` (chỉ lần đầu):**
+```bash
+git switch --orphan appcast
+git rm -rf --quiet . && git clean -fdq
+cp dist/macos-signed/<phiên bản>/appcast.xml .
+git add appcast.xml && git commit -m "appcast: VisKey <phiên bản>"
+git push origin appcast && git switch master
+```
+
+**Mỗi lần phát hành:** chạy `./scripts/release_macos_signed.sh` như mục 3.5 (clone đầy đủ, không shallow). Ngoài `.dmg`/`.zip`, script còn:
+1. Kiểm tra `Sparkle.framework` (Autoupdate, Updater.app, framework) được ký Developer ID, hardened runtime, timestamp, không entitlements; không có XPC services.
+2. Ký `VisKey-<phiên bản>-macOS.zip` bằng `sign_update` (khóa trong keychain), tự kiểm tra lại chữ ký.
+3. Tải appcast đang phát hành (hoặc `--appcast FILE`), thêm/thay mục của phiên bản này (`sparkle:version` = số build, `shortVersionString`, `minimumSystemVersion`, `fullReleaseNotesLink` = trang release, `channel` beta nếu là pre-release, ghi chú Markdown từ `--notes FILE` nếu có) và ghi `appcast.xml`. Script từ chối nếu số build không lớn hơn mọi bản đã có trong feed.
+4. **Không tải gì lên**: in ra (và lưu `publish.txt`) đúng các lệnh `gh` để chủ repo chạy: tải `.dmg` + `.zip` lên release của tag (thay bản `.dmg` chưa ký do CI tạo), kiểm tra SHA-256 của `.zip` đã tải lên, rồi cập nhật `appcast.xml` trên nhánh `appcast` qua `gh api -X PUT .../contents/appcast.xml`.
+
+Thứ tự quan trọng: `.zip` phải có trên release **trước** khi đẩy appcast trỏ tới nó, và `.zip` phải giữ nguyên từng byte (chữ ký EdDSA tính trên file đó).
+
+**Quyền Accessibility sau khi cập nhật:** TCC gắn quyền với *designated requirement* của chữ ký (bundle ID + Team ID của Developer ID), không với từng bản build, nên bản cập nhật ký cùng Developer ID **giữ nguyên quyền**, không phải cấp lại. Chỉ khi chuyển từ bản ad-hoc/CI sang bản Developer ID (hoặc đổi Team ID) thì phải cấp lại một lần.
+
+**Thử cập nhật trước khi phát hành (không đăng gì):** build hai bản thử với số build tăng dần, phục vụ appcast + `.zip` bằng HTTP cục bộ trong một máy ảo sạch:
+```bash
+VISKEY_VERSION=1.1.0-beta.6-test1 VISKEY_BUILD_NUMBER=1001 ./scripts/release_macos_signed.sh --allow-dirty \
+    --out /tmp/vk/test1 --appcast /dev/null --download-url-base http://127.0.0.1:8765/
+VISKEY_VERSION=1.1.0-beta.6-test2 VISKEY_BUILD_NUMBER=1002 ./scripts/release_macos_signed.sh --allow-dirty \
+    --out /tmp/vk/test2 --appcast /tmp/vk/test1/appcast.xml --download-url-base http://127.0.0.1:8765/
+# Trong máy ảo: cài test1 vào /Applications, chạy `python3 -m http.server 8765` trong thư mục chứa
+# appcast.xml của test2 + VisKey-1.1.0-beta.6-test2-macOS.zip, trỏ feed về đó:
+defaults write org.viskey.inputmethod SUFeedURL http://127.0.0.1:8765/appcast.xml
+# Mở VisKey → Kiểm tra cập nhật… → Install Update → Install and Relaunch; sau đó:
+defaults delete org.viskey.inputmethod SUFeedURL
+```
 
 ## 4. Hướng dẫn Build và Đóng gói Hoàn chỉnh trên Linux
 

@@ -208,8 +208,10 @@
     self.lastCheckLabel.frame = NSMakeRect(cx - 280, NSMaxY(self.statusLabel.frame) + 2, 560, 16);
     [self addSubview:self.lastCheckLabel];
 
-    self.releaseLink = [VKButton buttonWithTitle:@"Mở trang tải về" symbol:nil style:VKButtonStyleLink];
-    self.releaseLink.trailingSymbolName = @"arrow.up.right";
+    // Sparkle: install in place; fallback: open the release page on GitHub.
+    BOOL inApp = self.model.inAppUpdates;
+    self.releaseLink = [VKButton buttonWithTitle:(inApp ? @"Cập nhật ngay" : @"Mở trang tải về") symbol:nil style:VKButtonStyleLink];
+    self.releaseLink.trailingSymbolName = inApp ? @"arrow.down.circle" : @"arrow.up.right";
     CGFloat lw = [self.releaseLink fittingWidth];
     self.releaseLink.frame = NSMakeRect(cx - lw / 2.0, NSMaxY(self.lastCheckLabel.frame) + 4, lw, 22);
     self.releaseLink.hidden = YES;
@@ -259,7 +261,9 @@
             [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:url]];
         };
     }
-    NSTextField *note = VKLabel(@"Kiểm tra cập nhật chỉ đọc thông tin phiên bản công khai trên GitHub — không gửi dữ liệu nào.",
+    NSString *noteText = inApp ? @"Bản cập nhật tải từ GitHub và được kiểm tra chữ ký trước khi cài — không gửi dữ liệu nào."
+                               : @"Kiểm tra cập nhật chỉ đọc thông tin phiên bản công khai trên GitHub — không gửi dữ liệu nào.";
+    NSTextField *note = VKLabel(noteText,
                                 VKFont(12, NSFontWeightRegular), VKTheme.textTertiary);
     VKSetOrigin(note, cx - note.frame.size.width / 2.0, NSMaxY(card.frame) + 14);
     [self addSubview:note];

@@ -27,6 +27,9 @@ jobs:
           python3 tests/test_linux_settings.py
           python3 tests/test_linux_update_check.py
 
+      - name: Sparkle appcast generator tests (macOS release)
+        run: python3 tests/test_sparkle_appcast.py
+
       - name: Python typing regression
         run: |
           python3 tests/gen_typing_regression.py --check
@@ -180,6 +183,13 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           ver="$(bash scripts/viskey_version.sh)"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$ver"
+          # Sparkle (in-app updates): embedded framework without XPC services, feed + public key set,
+          # CFBundleVersion is the integer build number Sparkle orders updates by.
+          test -f "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+          test ! -e "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+          /usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist" | grep -q '^https://'
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" | grep -Eq '^[1-9][0-9]*$'
           dmg="VisKey-$ver-macOS.dmg"
           test -f "$dmg"
           hdiutil imageinfo "$dmg" >/dev/null

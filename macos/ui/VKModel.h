@@ -88,7 +88,7 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 - (void)vk_closePopover;
 - (void)vk_quit;
 - (void)vk_checkForUpdates;                    // "Kiểm tra cập nhật" button
-- (void)vk_openUpdateDownload;                 // open the release page of the available update
+- (void)vk_openUpdateDownload;                 // install the available update (Sparkle) or open its release page
 
 @end
 
@@ -127,6 +127,7 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 @property (nonatomic, copy, nullable) NSString *availableUpdateVersion;  // newer release found this session
 @property (nonatomic, copy, nullable) NSString *availableUpdateURL;
 @property (nonatomic) BOOL updateNoticePending;  // sidebar dot + popover line until seen
+@property (nonatomic) BOOL inAppUpdates;  // Sparkle is running: "update" actions install instead of opening the release page
 
 // Macros
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *macros;
