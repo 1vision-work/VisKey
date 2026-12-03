@@ -612,7 +612,8 @@ class VisKeyEngine:
 
         # 4b. Telex 'w' (ă, ơ, ư, ươ) or VNI '7' (ơ, ư, ươ) and '8' (ă)
         if (im == "telex" and ch_lower == "w") or (im == "vni" and ch in ("7", "8")):
-            if im == "telex" and self.last_modifier_key == "w":
+            # Repeated horn/breve key (Telex 'ww', VNI '77' / '88') undoes the mark and leaves one literal key
+            if (im == "telex" and self.last_modifier_key == "w") or (im == "vni" and self.last_modifier_key == ch):
                 # 'ư' produced by a standalone 'w' (ww, tww) turns back into that literal 'w'
                 last = len(self.chars) - 1
                 standalone_w = (

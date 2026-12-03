@@ -2767,6 +2767,41 @@ telex	Git	Git
 vni	d9	đ
 vni	D9	Đ
 vni	d99	d9
+vni	a66	a6
+vni	o77	o7
+vni	u77	u7
+vni	a88	a8
+vni	thu77	thu7
+vni	thuo77	thuo7
+vni	chuo77	chuo7
+vni	thuong77	thuong7
+vni	Thuo77	Thuo7
+vni	THUO77	THUO7
+telex	thuoww	thuow
+telex	Thuoww	Thuow
+telex	THUOWW	THUOW
+telex	uh	ừ
+vni	uh	ừ
+telex	Uh	Ừ
+vni	Uh	Ừ
+telex	UH	Ừ
+vni	UH	Ừ
+telex	dc	được
+vni	dc	được
+telex	Dc	Được
+vni	Dc	Được
+telex	DC	ĐƯỢC
+vni	DC	ĐƯỢC
+telex	ko	không
+vni	ko	không
+telex	Ko	Không
+vni	Ko	Không
+telex	KO	KHÔNG
+vni	KO	KHÔNG
+telex	Vn	Việt Nam
+vni	Vn	Việt Nam
+telex	VN	VIỆT NAM
+vni	VN	VIỆT NAM
 telex_norestore	hello	hello
 telex_norestore	sex	sẽ
 telex_norestore	test	tét
