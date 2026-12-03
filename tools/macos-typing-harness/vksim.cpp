@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
         viskey::VisKeyEngine eng(cfg);
         std::u32string screen;
         size_t caret = 0;
+        bool vi = true;  // {CTRL+SPACE} = VisKey's default VI/EN hotkey
         auto apply = [&](int bs, const std::string &commit) {
             for (int i = 0; i < bs && caret > 0; ++i) { screen.erase(caret - 1, 1); caret--; }
             auto u = viskey::utf8_to_u32(commit);
@@ -36,12 +37,13 @@ int main(int argc, char **argv) {
                 if (t == "BS" || t.rfind("BSREP:", 0) == 0) {
                     int n = t == "BS" ? 1 : 1 + std::stoi(t.substr(6));
                     for (int k = 0; k < n; ++k) {
-                        auto r = eng.process_backspace();
+                        auto r = vi ? eng.process_backspace() : viskey::KeyProcessResult{};
                         if (r.handled) apply(r.backspaces, r.commit_text);
                         else if (caret > 0) { screen.erase(caret - 1, 1); caret--; }
                     }
-                } else if (t == "SPACE") {
-                    auto r = eng.process_key(' ');
+                } else if (t == "CTRL+SPACE") { vi = !vi; eng.reset(); }
+                else if (t == "SPACE") {
+                    auto r = vi ? eng.process_key(' ') : viskey::KeyProcessResult{};
                     if (r.handled) apply(r.backspaces, r.commit_text); else apply(0, " ");
                 } else if (t == "ENTER") { eng.reset(); apply(0, "\n"); }
                 else if (t == "LEFT") { eng.reset(); if (caret > 0) caret--; }
@@ -57,7 +59,7 @@ int main(int argc, char **argv) {
                 else { eng.reset(); }  // CMD+/CTRL+/ESC/TAB: engine reset, no text effect modelled
                 continue;
             }
-            auto r = eng.process_key(c);
+            auto r = vi ? eng.process_key(c) : viskey::KeyProcessResult{};
             if (r.handled) apply(r.backspaces, r.commit_text); else apply(0, std::string(1, c));
         }
         { std::string o = viskey::u32_to_utf8(screen), esc; for (char ch : o) { if (ch == 0x0a) esc += "\\n"; else esc += ch; } std::cout << id << "\t" << esc << "\n"; }

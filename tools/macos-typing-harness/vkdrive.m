@@ -4,7 +4,7 @@
 //
 // Build:  clang -fobjc-arc -O2 vkdrive.m -framework Cocoa -framework ApplicationServices -framework Carbon -o vkdrive
 // Usage:
-//   vkdrive run <cases.jsonl> <delay_ms> [settle_ms] [clear_keys] [prefix_keys] [expected_role] [readback_file]   one JSON object per line {"id":..,"keys":".."}
+//   vkdrive run <cases.jsonl> <delay_ms> [settle_ms] [clear_keys] [prefix_keys] [expected_role] [readback_file|@title]   one JSON object per line {"id":..,"keys":".."}
 //                                                      -> prints JSONL {"id":..,"got":..,"pre":..}
 //   vkdrive type <delay_ms> <keys>                      type a token string once
 //   vkdrive read                                        print focused element value
@@ -459,7 +459,16 @@ int main(int argc, const char *argv[]) {
           double ms = -[t0 timeIntervalSinceNow] * 1000.0;
           sleepMs(settle);
           NSString *got = readFocused(&role);
-          if (readFile.length) {
+          if ([readFile isEqualToString:@"@title"]) {
+            // editors whose focused element is a hidden input: the page mirrors its text in the title
+            pid_t fpid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+            AXUIElementRef app = AXUIElementCreateApplication(fpid);
+            CFTypeRef win = NULL, title = NULL;
+            AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &win);
+            if (win) { AXUIElementCopyAttributeValue((AXUIElementRef)win, kAXTitleAttribute, &title); CFRelease(win); }
+            CFRelease(app);
+            got = title ? (__bridge_transfer NSString *)title : nil;
+          } else if (readFile.length) {
             typeKeys(@"{CMD+s}", 40);
             sleepMs(700);
             got = [NSString stringWithContentsOfFile:readFile.stringByExpandingTildeInPath encoding:NSUTF8StringEncoding error:nil];

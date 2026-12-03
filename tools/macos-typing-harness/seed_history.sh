@@ -1,5 +1,6 @@
 #!/bin/sh
-# seed_history.sh — runs in the VM. Gives Safari and Chrome a typed-URL history whose host names
+# seed_history.sh — runs in a THROW-AWAY TEST VM ONLY: it edits /etc/hosts and runs a root HTTP
+# server on port 80. Never run it on a real machine. Gives Safari and Chrome a typed-URL history whose host names
 # are Telex key prefixes of corpus words (tooi.test, vieet.test, ...), so their address bars show
 # inline completions exactly while VisKey rewrites those words (the omnibox race of B5).
 # The hosts resolve to 127.0.0.1 and a local HTTP server answers, so the visits succeed.

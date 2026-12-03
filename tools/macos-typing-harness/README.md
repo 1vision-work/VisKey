@@ -60,12 +60,19 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 | `vksim.cpp` | host | engine-only replay of the same key tokens |
 | `corpus_telex.tsv`, `corpus_vni.tsv`, `corpus_autocomplete.tsv` | host | cases: `id \t keys \t expected \t tag` |
 | `corpus_axcheck.tsv`, `corpus_focus.tsv` | host | text replaced over AX during a pause (cross-check), focus moved to another field without a key/click |
+| `corpus_pause.tsv`, `corpus_toggle.tsv` | host | 300–500 ms pauses inside words (the cross-check must never reset a correct word); VI/EN hotkey immediately followed by typing |
+| `ce.html`, `hidden.html` | VM | a contenteditable editor, and a Docs-like editor typing into a hidden, always-emptied textarea (read back from the title) |
 | `seed_history.sh safari chrome` | VM | typed-URL history (`tooi.test`, `vieet.test`, … served locally) so address bars complete while words are rewritten |
 | `run_matrix.py` | host | sets up an app in the VM, runs a corpus at given key delays, writes `results/*.jsonl` |
 | `analyze.py` | host | error-rate table + failure classes (`-v` every mismatch, `--check` pass/fail) |
 | `grant_tcc.sh` | VM | writes Accessibility / Input Monitoring / PostEvent / ScreenCapture grants |
 | `set_autocorrect.sh on\|off` | VM | toggles macOS autocorrect / auto-capitalise / text completion etc. |
 | `page.html` | VM | Safari/Chrome test page (textarea, password field mirrored into the title, text input) |
+| `stall_loop.sh` | VM | asks VisKey to block its main thread repeatedly (`run_matrix --stall`) |
+
+VisKey's test hooks (`defaults write org.viskey.inputmethod debugStallHook -bool true` — main-thread
+stalls on request by distributed notification, any local process can send it — and `debugTrace`, a
+log line per replacement) are off by default and only ever switched on inside these throw-away VMs.
 
 Key token syntax (`vkdrive`): plain ASCII, plus `{BS} {DEL} {LEFT} {RIGHT} {HOME} {END} {ENTER}
 {TAB} {ESC} {CLICK} {CMD+x} {CTRL+x} {OPT+x} {SLEEP:ms} {BSREP:n} {SHIFTDOWN} {SHIFTUP} {CLEAR}`,

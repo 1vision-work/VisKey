@@ -1,0 +1,4 @@
+# VI/EN hotkey (Ctrl-Space) immediately followed by typing: the next keys must already be in the new mode.
+tg01	tooi {CTRL+SPACE}tooi {CTRL+SPACE}tooi 	tôi tooi tôi 	toggle
+tg02	{CTRL+SPACE}vieet {CTRL+SPACE}vieetj 	vieet việt 	toggle
+tg03	ddi{CTRL+SPACE} hojc{CTRL+SPACE} hojc 	đi hojc học 	toggle

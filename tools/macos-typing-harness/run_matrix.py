@@ -25,6 +25,14 @@ APPS = {
     'safari-focus': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
                                'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
                          clear='{CLEAR}', prefix='{AXFOCUS:AXTextArea}{SLEEP:300}', role='AXTextArea'),
+    # contenteditable div (WebKit reports it as AXTextArea)
+    'safari-ce': dict(setup='open -a Safari ~/vk/ce.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                            'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                      clear='{CLEAR}', prefix='', role='AXTextArea'),
+    # hidden-input editor (Docs-like): the focused textarea is emptied after every input; read the title
+    'safari-hidden': dict(setup='open -a Safari ~/vk/hidden.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                                'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                          clear='{CLEAR}', prefix='', role='AXTextArea', readfile='@title', extract='hxtitle'),
     'safari-url': dict(setup='open -a Safari ~/vk/page.html; sleep 4', bundle='com.apple.Safari',
                        clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'chrome': dict(setup='open -a "Google Chrome" ~/vk/page.html --args --no-first-run --no-default-browser-check; sleep 6; open -W ~/vk/VKDrive.app --args activate com.google.Chrome; '
@@ -69,6 +77,8 @@ def simulate(cases, im):
 def extract(profile, got):
     if got is None:
         return None
+    if profile.get('extract') == 'hxtitle':
+        return got[3:] if got.startswith('HX:') else None
     if profile.get('extract') == 'lastline':
         lines = [l for l in got.split('\n') if l.strip()]
         last = lines[-1] if lines else ''
