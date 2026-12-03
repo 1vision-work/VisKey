@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# Checks design/tokens.json: valid JSON, colors are #RRGGBB, and the UI v2 "layout" section is complete.
+# Checks design/tokens.json: valid JSON, colors are #RRGGBB, the UI v2 "layout" section is complete, and the
+# platform themes (macOS VKUIKit.mm, Windows gfx.cpp, Linux viskey_settings.py BRAND) use the token colors.
 # Standard library only. Run: python3 tests/test_design_tokens.py  (exit code 1 on failure)
 # MIT License, 1VISION.
 
+import ast
 import json
 import os
 import re
@@ -40,6 +42,25 @@ MACOS_THEME_ROLES = {
     "controlBorder": "control-border", "toggleOff": "toggle-off",
 }
 VKUIKIT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "macos", "ui", "VKUIKit.mm")
+# Windows Theme (windows/ui/gfx.cpp MakeLight / MakeDark) fields that must equal a tokens.json role, light and dark.
+# Not listed on purpose: Fluent surfaces with no token (windowBg, card, control*, flyout*, tile*, ...), accentFill
+# (dark #8193FF: the Windows accent button fills with the text-weight primary) and the focus / knob helpers.
+WINDOWS_THEME_ROLES = {
+    "text": "text", "sectionText": "text", "text2": "text-secondary", "accent": "primary",
+    "accentStrong": "primary-fill", "accentTint": "primary-tint", "jade": "accent-graphic",
+    "jadeText": "accent-text", "jadeTint": "accent-tint", "warning": "warning", "error": "error",
+    "separator": "separator", "cardStroke": "separator",
+}
+GFX_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "windows", "ui", "gfx.cpp")
+
+# Linux settings BRAND dict (linux/ibus/viskey_settings.py, keyed False = light / True = dark) -> tokens.json role.
+# Not listed: "jade" (the logo dot, jade-400 in both modes).
+LINUX_BRAND_ROLES = {
+    "accent": "primary", "accent_fill": "primary-fill", "tint": "primary-tint", "jade_text": "accent-text",
+    "jade_tint": "accent-tint", "jade_graphic": "accent-graphic", "warning": "warning", "error": "error",
+}
+LINUX_SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "linux", "ibus",
+                                   "viskey_settings.py")
 # Contrast keys: background role in tokens, or "on-primary" (white text on the role itself).
 CONTRAST_BACKGROUNDS = {"bg": ("semantic", "bg"), "surface": ("semantic", "surface"),
                         "accent-tint": ("ui", "accent-tint")}
@@ -138,6 +159,59 @@ def check_macos_theme(tokens):
                   % ((theme_name,) + defined[theme_name] + (role_name,) + want))
 
 
+def check_roles(label, defined, mapping, tokens):
+    """defined: {name: (light, dark)} read from a platform source; mapping: {name: token role}."""
+    roles = dict(tokens.get("semantic", {}), **tokens.get("ui", {}))
+    for name, role_name in mapping.items():
+        check(name in defined, "%s: %s not found" % (label, name))
+        role = roles.get(role_name)
+        check(role is not None, "tokens: role %s missing" % role_name)
+        if name in defined and role is not None:
+            want = (role["light"].upper(), role["dark"].upper())
+            check(defined[name] == want, "%s: %s is %s / %s, tokens %s is %s / %s"
+                  % ((label, name) + defined[name] + (role_name,) + want))
+
+
+def read_source(path):
+    try:
+        return open(path, encoding="utf-8").read()
+    except OSError as e:
+        failures.append("cannot read %s: %s" % (path, e))
+        return None
+
+
+def check_windows_theme(tokens):
+    src = read_source(GFX_PATH)
+    if src is None:
+        return
+    themes = {}
+    for mode in ("Light", "Dark"):
+        m = re.search(r"Theme\s+Make%s\s*\(\s*\)\s*\{(.*?)\n\}" % mode, src, re.S)
+        check(m is not None, "gfx.cpp: Make%s() not found" % mode)
+        themes[mode] = {f: "#" + v.upper() for f, v in
+                        re.findall(r"t\.(\w+)\s*=\s*Rgb\(0x([0-9A-Fa-f]{6})\)", m.group(1) if m else "")}
+    defined = {f: (themes["Light"][f], themes["Dark"][f]) for f in themes["Light"] if f in themes["Dark"]}
+    check_roles("gfx.cpp Theme", defined, WINDOWS_THEME_ROLES, tokens)
+
+
+def check_linux_brand(tokens):
+    src = read_source(LINUX_SETTINGS_PATH)
+    if src is None:
+        return
+    m = re.search(r"^BRAND\s*=\s*(\{.*?^\})", src, re.S | re.M)
+    check(m is not None, "viskey_settings.py: BRAND dict not found")
+    if not m:
+        return
+    try:
+        brand = ast.literal_eval(m.group(1))
+    except (ValueError, SyntaxError) as e:
+        failures.append("viskey_settings.py: BRAND is not a literal dict: %s" % e)
+        return
+    light, dark = brand.get(False, {}), brand.get(True, {})
+    defined = {k: (light[k].upper(), dark[k].upper()) for k in light if k in dark}
+    check_roles("viskey_settings.py BRAND", defined, LINUX_BRAND_ROLES, tokens)
+
+
 def main():
     try:
         with open(TOKENS_PATH, encoding="utf-8") as f:
@@ -170,6 +244,8 @@ def main():
 
     check_contrast(tokens)
     check_macos_theme(tokens)
+    check_windows_theme(tokens)
+    check_linux_brand(tokens)
 
     # Layout
     layout = tokens.get("layout")

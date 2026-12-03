@@ -50,6 +50,7 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (assign, nonatomic) BOOL snapshotMode;
 @property (assign, nonatomic) BOOL lastTrusted;
 @property (assign, nonatomic) BOOL loggedTapFailure;
+@property (assign, nonatomic) BOOL tapTrusted;  // Accessibility trust seen by the last tap refresh
 @property (copy, nonatomic) NSArray<NSString *> *lastTextSubstitutions;
 
 - (void)toggleVietnameseMode:(id)sender;
@@ -58,6 +59,7 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 - (void)setInputMethod:(NSString *)method;
 - (void)openSettingsWindow:(id)sender;
 - (void)recordMacroUse:(NSString *)key;
+- (void)syncStatusItem;
 @end
 
 static VisKeyController *gController = nil;
@@ -71,7 +73,7 @@ static VisKeyController *gController = nil;
 // hands UI work back with dispatch_async(main).
 
 static CFRunLoopRef gTapRunLoop = NULL;  // written once by the tap thread before VKStartTapThread returns
-static CFMachPortRef gTap = NULL;        // created on main before its source joins the tap run loop
+static CFMachPortRef gTap = NULL;        // [tap] the live tap; set / cleared on the tap thread with its source
 
 /// Runs `block` on the tap thread, after anything already queued there.
 static void VKOnTapThread(dispatch_block_t block) {
@@ -959,8 +961,13 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
 static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
     @autoreleasepool {
         if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+            // Timeout: re-enable at once. User input / Accessibility revoked: re-enabling fails until
+            // permission is back; -permissionTick then rebuilds the tap. Either way, refresh the icon.
             if (gTap) CGEventTapEnable(gTap, true);
             resetEngine();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [gController syncStatusItem];
+            });
             return event;
         }
 
@@ -1179,21 +1186,98 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         return;
     }
 
-    gTap = self.eventTap;
+    self.loggedTapFailure = NO;
+    self.tapTrusted = YES;  // a tap can only be created while trusted
     self.runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, self.eventTap, 0);
     CFRunLoopSourceRef source = self.runLoopSource;
     CFMachPortRef tap = self.eventTap;
     VKOnTapThread(^{
+        gTap = tap;
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CGEventTapEnable(tap, true);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [gController syncStatusItem];  // leave the "off" menu bar icon once the tap is enabled
+        });
     });
     NSLog(@"[VisKey] Event tap installed (own thread).");
-    [self syncStatusItem];  // leave the "off" menu bar icon
+    [self syncStatusItem];
+}
+
+/// Removes the current tap. The main thread forgets it now; the tap thread (which may be inside the
+/// callback) detaches the source and releases both, so a key in flight never sees a freed tap.
+- (void)teardownEventTap {
+    CFMachPortRef tap = self.eventTap;
+    CFRunLoopSourceRef source = self.runLoopSource;
+    if (!tap) return;
+    self.eventTap = NULL;
+    self.runLoopSource = NULL;
+    VKOnTapThread(^{
+        if (gTap == tap) gTap = NULL;
+        if (source) {
+            CFRunLoopSourceInvalidate(source);
+            CFRelease(source);
+        }
+        CGEventTapEnable(tap, false);
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        resetEngine();
+    });
+    NSLog(@"[VisKey] Event tap removed.");
+}
+
+static CGEventRef VKProbeTapCallback(CGEventTapProxy, CGEventType, CGEventRef event, void *) {
+    return event;
+}
+
+/// Asks the window server whether this process may tap keys right now, by creating (and at once
+/// dropping) a listen-only tap. AXIsProcessTrusted() is cached per process and can keep answering YES
+/// after Accessibility is revoked (seen with `tccutil reset Accessibility`), and the old tap keeps
+/// reporting enabled while the window server holds every key for it; a new tap is refused at once.
+/// Listen-only, never added to a run loop: it cannot delay or drop a key.
+static BOOL VKCanCreateEventTap(void) {
+    CFMachPortRef probe = CGEventTapCreate(kCGHIDEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly,
+                                           CGEventMaskBit(kCGEventKeyDown), VKProbeTapCallback, NULL);
+    if (!probe) return NO;
+    CFMachPortInvalidate(probe);
+    CFRelease(probe);
+    return YES;
+}
+
+/// YES when keys actually reach VisKey: a valid tap the window server has not disabled.
+- (BOOL)eventTapEnabled {
+    CFMachPortRef tap = self.eventTap;
+    return tap && CFMachPortIsValid(tap) && CGEventTapIsEnabled(tap);
+}
+
+/// Accessibility can be revoked and granted again while VisKey runs. A tap created before the revoke
+/// is dead: while revoked the window server holds every key and click for it (nothing reaches any app),
+/// and after the re-grant it still gets no keys. So it is rebuilt: dropped as soon as trust goes away
+/// (which gives the user their keyboard back), created again when trust returns, and replaced if the
+/// window server disabled it and it will not re-enable.
+- (void)refreshEventTapTrusted:(BOOL)trusted {
+    BOOL regranted = trusted && !self.tapTrusted;
+    self.tapTrusted = trusted;
+    if (!trusted) {
+        [self teardownEventTap];
+        return;
+    }
+    if (regranted) [self teardownEventTap];  // revoked and granted between two ticks: never reuse the old tap
+    if (self.eventTap && ![self eventTapEnabled]) {
+        if (CFMachPortIsValid(self.eventTap)) CGEventTapEnable(self.eventTap, true);
+        if (![self eventTapEnabled]) [self teardownEventTap];
+    }
+    if (!self.eventTap) [self setupEventTap];
 }
 
 - (void)permissionTick {
     BOOL trusted = AXIsProcessTrusted() ? YES : NO;
-    if (trusted && !self.eventTap) [self setupEventTap];
+    BOOL wasEnabled = [self eventTapEnabled];
+    // A cached YES is double-checked while a tap is installed: a revoked tap swallows every key and
+    // click system-wide, so it must go as soon as permission is gone. (Without a tap, creating one is
+    // the check.)
+    if (trusted && self.eventTap && !VKCanCreateEventTap()) trusted = NO;
+    [self refreshEventTapTrusted:trusted];
+    if (wasEnabled != [self eventTapEnabled]) [self syncStatusItem];
     NSArray<NSString *> *subs = [self.model activeTextSubstitutions];
     BOOL subsChanged = self.lastTextSubstitutions && ![subs isEqualToArray:self.lastTextSubstitutions];
     self.lastTextSubstitutions = subs;
@@ -1252,9 +1336,9 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     NSStatusBarButton *button = self.statusItem.button;
     if (!button) return;
     BOOL vi = self.model.vietnameseEnabled;
-    // "Off" = keys are not reaching VisKey (no Accessibility permission or no event tap). Snapshot mode
+    // "Off" = keys are not reaching VisKey (no Accessibility permission, or no enabled event tap). Snapshot mode
     // never installs a tap, so it shows the VI / EN state of the model.
-    BOOL off = !self.snapshotMode && (!AXIsProcessTrusted() || !self.eventTap);
+    BOOL off = !self.snapshotMode && (!AXIsProcessTrusted() || ![self eventTapEnabled]);
     VKStatusIconState state = off ? VKStatusIconOff : (vi ? VKStatusIconVietnamese : VKStatusIconEnglish);
     button.image = VKStatusIconImage(state);
     button.title = @"";
@@ -1318,7 +1402,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         self.onboarding = [[VKOnboardingWindowController alloc] initWithModel:self.model snapshot:NO];
         __weak VisKeyController *weakSelf = self;
         self.onboarding.onPermissionGranted = ^{
-            [weakSelf setupEventTap];
+            [weakSelf refreshEventTapTrusted:AXIsProcessTrusted() ? YES : NO];
         };
     }
     [self.onboarding showStep:self.model.onboardingDone ? 2 : 1];

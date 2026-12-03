@@ -191,7 +191,7 @@ Theme MakeDark() {
     t.toggleOnKnob = Rgb(0x16181C);
     t.jade = Rgb(0x3FE0C0);
     t.jadeText = Rgb(0x3FE0C0);
-    t.jadeTint = Rgb(0x0E3B35);
+    t.jadeTint = Rgb(0x103A34);  // tokens accent-tint dark
     t.warning = Rgb(0xF5A65B);
     t.warningTint = Rgb(0x3A2A17);
     t.error = Rgb(0xFF8A80);
