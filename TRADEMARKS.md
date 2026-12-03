@@ -104,7 +104,7 @@ sách này áp dụng cùng tinh thần đó cho tên và logo sản phẩm.
 * **Dùng tên để nói về dự án:** bạn được dùng tên để nhắc tới dự án một cách trung thực, ví dụ "dựa
   trên VisKey", "bản fork của VisKey", "tương thích với VisKey", "hỗ trợ VisKey", trong bài viết,
   đánh giá, hướng dẫn, so sánh, bài nói chuyện, và được dẫn liên kết tới
-  <https://github.com/1vision-work/VisKey>. Hãy dùng chữ thường, không dùng logo, và đừng làm như thể
+  <https://github.com/1vision-work/VisKey>. Chỉ dùng chữ (tên gọi), không dùng logo, và đừng làm như thể
   1VISION tài trợ hay bảo trợ cho bạn.
 * **Đóng góp cho VisKey:** dùng nhãn hiệu trong pull request, issue và thảo luận về dự án.
 

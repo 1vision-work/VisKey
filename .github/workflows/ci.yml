@@ -200,20 +200,25 @@ jobs:
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$(git rev-list --count HEAD)"
           test "$(/usr/libexec/PlistBuddy -c 'Print :SURequireSignedFeed' "$app/Contents/Info.plist")" = true
+          dmg="VisKey-$ver-macOS.dmg"
+          echo "check: $dmg exists"
+          test -f "$dmg"
+          echo "check: hdiutil imageinfo $dmg"
+          hdiutil imageinfo "$dmg" >/dev/null
+          ls -l "$dmg"
+          echo "check: LICENSE == $app/Contents/Resources/LICENSE"
+          cmp LICENSE "$app/Contents/Resources/LICENSE"
+          mnt="$RUNNER_TEMP/dmg-mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          echo "check: LICENSE == <dmg>/LICENSE"
+          cmp LICENSE "$mnt/LICENSE"
+          hdiutil detach "$mnt" >/dev/null
+          echo "all .app/.dmg checks passed"
 
       # Sparkle 2 with SURequireSignedFeed: a signed feed is accepted; tampered, wrongly signed and
       # unsigned feeds (also the empty one first published) are rejected. Throwaway key, local server.
       - name: Sparkle signed-feed test
         run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" VISKEY_REQUIRE_FEED_TEST=1 bash tests/test_sparkle_feed.sh
-          dmg="VisKey-$ver-macOS.dmg"
-          test -f "$dmg"
-          cmp LICENSE "$app/Contents/Resources/LICENSE"
-          mnt="$RUNNER_TEMP/dmg-mnt"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
-          cmp LICENSE "$mnt/LICENSE"
-          hdiutil detach "$mnt" >/dev/null
-          hdiutil imageinfo "$dmg" >/dev/null
-          ls -l "$dmg"
 
       # Offscreen UI screenshots: no event tap, no Accessibility prompt, in-memory demo settings.
       # macOS has no `timeout`; perl's alarm kills the app if it hangs.

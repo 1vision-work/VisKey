@@ -2,7 +2,10 @@
 ; Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 ; Inno Setup script for VisKey for Windows.
 ; Optional: the portable zip is the primary download. Built by .github/workflows/windows.yml:
-;   iscc /DAppVersion=1.1.0-beta.5 /DAppVersionNumeric=1.1.0 /DSourceExe=build\Release\VisKey.exe /DRepoRoot=. /Odist windows\installer\VisKey.iss
+;   iscc /DAppVersion=1.1.0-beta.5 /DAppVersionNumeric=1.1.0 /DSourceExe=build\Release\VisKey.exe /DRepoRoot=. /DLicenseTxt=build\LICENSE.txt /Odist windows\installer\VisKey.iss
+; LicenseTxt must be a UTF-8 copy of LICENSE WITH a BOM (Inno Setup shows a BOM-less UTF-8 licence
+; page as mojibake, and LICENSE contains the Vietnamese copyright holder's name). Local builds make it with:
+;   powershell -NoProfile -Command "[IO.File]::WriteAllText('build\LICENSE.txt', [IO.File]::ReadAllText('LICENSE', [Text.Encoding]::UTF8), (New-Object Text.UTF8Encoding $true))"
 ; AppVersion is the output of scripts/viskey_version.sh (the release tag without the leading v),
 ; AppVersionNumeric that of scripts/viskey_version.sh --numeric (for the installer's VERSIONINFO).
 ;
@@ -25,10 +28,11 @@
 #ifndef RepoRoot
   #define RepoRoot "..\.."
 #endif
-; LICENSE is UTF-8 (the copyright holder's name is Vietnamese); Inno Setup only reads a UTF-8
-; licence page correctly with a BOM, so CI passes a BOM copy as LicenseTxt.
+; Without /DLicenseTxt (see the header) the BOM-less LICENSE is used and the licence page shows the
+; copyright holder's name garbled.
 #ifndef LicenseTxt
   #define LicenseTxt RepoRoot + "\LICENSE"
+  #pragma warning "LicenseTxt not set: pass /DLicenseTxt=<UTF-8-with-BOM copy of LICENSE> (see the header of VisKey.iss)"
 #endif
 #ifndef SourceExe
   #define SourceExe RepoRoot + "\build\Release\VisKey.exe"

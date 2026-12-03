@@ -38,7 +38,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Depends: python3, ibus, python3-gi, gir1.2-ibus-1.0, gir1.2-adw-1 | python3-tk
-Maintainer: VisKey Project <support@viskey.org>
+Maintainer: Ngô Tiến Đạt (1VISION) <support@viskey.org>
 Description: Bo go Tieng Viet VisKey cho Linux (IBus + GUI Settings)
  Bo go Tieng Viet Telex/VNI thong minh cho Linux:
   - Ho tro che do Khong gach chan (No Preedit Underline) va Wayland

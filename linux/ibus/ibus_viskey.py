@@ -384,7 +384,7 @@ def main():
             "VisKey Vietnamese Input Method",
             VERSION,
             "BSD-3-Clause",
-            "VisKey Project",
+            "Ngô Tiến Đạt (1VISION)",
             "https://github.com/1vision-work/VisKey",
             "/usr/libexec/ibus-engine-viskey --ibus",
             "viskey",
@@ -395,7 +395,7 @@ def main():
             "Bộ gõ Tiếng Việt thông minh không gạch chân cho Linux",
             "vi",
             "BSD-3-Clause",
-            "VisKey Project",
+            "Ngô Tiến Đạt (1VISION)",
             "input-keyboard",
             "us",
         )

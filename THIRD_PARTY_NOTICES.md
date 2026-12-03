@@ -1,9 +1,10 @@
 # Third-party notices
 
 VisKey's own code is covered by [LICENSE](LICENSE) (BSD-3-Clause, Copyright (c) 2026, Ngô Tiến Đạt
-(1VISION)). The components below are not part of this
-repository; they are fetched at build time and shipped inside the released apps. This file is
-copied into the macOS app as `VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.md`.
+(1VISION)). The third-party material below is not part of this repository; it is fetched at build
+time. Sparkle is shipped inside the macOS app; the Be Vietnam Pro glyph outlines are used only in
+the brand artwork and are not shipped in any app. This file is copied into the macOS app as
+`VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.md`.
 
 | Component | Version | Used in | License |
 | :--- | :--- | :--- | :--- |

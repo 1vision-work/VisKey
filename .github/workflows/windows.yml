@@ -122,7 +122,9 @@ jobs:
           $stage = 'dist\stage'
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item build\Release\VisKey.exe $stage\
-          Copy-Item LICENSE $stage\LICENSE.txt
+          # LICENSE.txt as UTF-8 with BOM + CRLF, so Notepad shows the Vietnamese copyright holder correctly.
+          $licText = [IO.File]::ReadAllText("$PWD\LICENSE", [Text.Encoding]::UTF8) -replace "`r?`n", "`r`n"
+          [IO.File]::WriteAllText("$PWD\$stage\LICENSE.txt", $licText, (New-Object System.Text.UTF8Encoding $true))
           # CRLF so old Notepad versions show the text correctly.
           (Get-Content windows\README-Windows.txt -Raw -Encoding utf8) -replace "`r?`n", "`r`n" |
             Set-Content $stage\README-Windows.txt -Encoding utf8 -NoNewline
