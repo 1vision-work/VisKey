@@ -4,7 +4,7 @@
 //
 // Build:  clang -fobjc-arc -O2 vkdrive.m -framework Cocoa -framework ApplicationServices -framework Carbon -o vkdrive
 // Usage:
-//   vkdrive run <cases.jsonl> <delay_ms> [settle_ms] [clear_keys] [prefix_keys] [expected_role] [readback_file]   one JSON object per line {"id":..,"keys":".."}
+//   vkdrive run <cases.jsonl> <delay_ms> [settle_ms] [clear_keys] [prefix_keys] [expected_role] [readback_file|@title]   one JSON object per line {"id":..,"keys":".."}
 //                                                      -> prints JSONL {"id":..,"got":..,"pre":..}
 //   vkdrive type <delay_ms> <keys>                      type a token string once
 //   vkdrive read                                        print focused element value
@@ -12,11 +12,19 @@
 //   vkdrive activate <bundle-id>                        bring app to front
 //   vkdrive focus <AXRole>                              focus the first element with that role in the front window
 //   vkdrive info                                        frontmost app + focused element role
+//   vkdrive axinfo                                      focused element: pid, app, role, subrole, value, selection
+//   vkdrive stall <ms> <count> <gap_ms>                 ask VisKey to block its main thread <ms>, <count> times
+//                                                      (needs `defaults write org.viskey.inputmethod debugStallHook -bool true`)
 //   vkdrive sh "<cmd>"                                  run a shell command under VKDrive's TCC identity
 // Key token syntax: plain ASCII is typed as-is (US layout; uppercase/symbols use Shift).
 //   {BS} {DEL} {LEFT} {RIGHT} {UP} {DOWN} {HOME} {END} {ENTER} {TAB} {ESC} {SPACE}
 //   {CMD+x} {CTRL+x} {OPT+x}   {SLEEP:ms}   {BSREP:n} (held Backspace with n autorepeats)
 //   {CLEAR} (Cmd+A, Backspace)  {CLICK} (left click at the focused element's text end area)
+//   {AXFOCUS:role} (focus the first element with that AX role in the front window: a focus change
+//                   inside the app that VisKey sees no key or click for)
+//   {AXINFO} (print what `axinfo` prints, from inside a typing run)
+//   {AXSET:text} (replace the focused element's whole value over Accessibility, caret at the end:
+//                 a text change VisKey cannot see as keys, like another process or autocorrect)
 //   {SHIFTDOWN} {SHIFTUP} (physical Shift press/release, for held-Shift typing)
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -134,6 +142,31 @@ static void clickFocused(void) {
   CFRelease(el);
 }
 
+static NSString *jsonStr(NSString *s);
+static int focusRole(NSString *role);
+static int axInfo(void) {
+  AXUIElementRef el = focused();
+  if (!el) { printf("no focused element\n"); return 1; }
+  pid_t pid = 0; AXUIElementGetPid(el, &pid);
+  NSRunningApplication *a = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+  CFTypeRef role = NULL, sub = NULL, val = NULL, sel = NULL, num = NULL;
+  AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &role);
+  AXUIElementCopyAttributeValue(el, kAXSubroleAttribute, &sub);
+  AXUIElementCopyAttributeValue(el, kAXValueAttribute, &val);
+  AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute, &sel);
+  AXUIElementCopyAttributeValue(el, kAXNumberOfCharactersAttribute, &num);
+  CFRange r = {-1, -1};
+  if (sel) AXValueGetValue((AXValueRef)sel, kAXValueCFRangeType, &r);
+  NSString *v = (val && CFGetTypeID(val) == CFStringGetTypeID()) ? (__bridge NSString *)val : nil;
+  printf("pid=%d app=%s role=%s subrole=%s value=%s sel=%ld,%ld nchars=%s\n", pid, a.bundleIdentifier.UTF8String,
+         [(__bridge NSString *)role description].UTF8String, [(__bridge NSString *)sub description].UTF8String,
+         jsonStr(v).UTF8String, (long)r.location, (long)r.length, [(__bridge id)num description].UTF8String);
+  fflush(stdout);
+  CFTypeRef refs[] = {role, sub, val, sel, num, el};
+  for (size_t i = 0; i < sizeof(refs) / sizeof(refs[0]); i++) if (refs[i]) CFRelease(refs[i]);
+  return 0;
+}
+
 // Types a token string; delayMs between key presses.
 static void typeKeys(NSString *keys, int delayMs) {
   NSUInteger i = 0, n = keys.length;
@@ -161,6 +194,36 @@ static void typeKeys(NSString *keys, int delayMs) {
         else if ([tok isEqual:@"SHIFTDOWN"]) { gHeldFlags |= kCGEventFlagMaskShift; postFlags(kVK_Shift, gHeldFlags); }
         else if ([tok isEqual:@"SHIFTUP"]) { gHeldFlags &= ~kCGEventFlagMaskShift; postFlags(kVK_Shift, gHeldFlags); }
         else if ([tok isEqual:@"CLEAR"]) { if (lookup('a', &code, &sh)) tap(code, kCGEventFlagMaskCommand); sleepMs(60); tap(kVK_Delete, 0); }
+        else if ([tok isEqual:@"AXINFO"]) { axInfo(); continue; }
+        else if ([tok hasPrefix:@"AXFOCUS:"]) { focusRole([tok substringFromIndex:8]); }
+        else if ([tok hasPrefix:@"AXREPL:"]) {   // {AXREPL:n:text}: replace the n chars left of the caret
+          NSArray *parts = [[tok substringFromIndex:7] componentsSeparatedByString:@":"];
+          AXUIElementRef el = focused();
+          CFTypeRef sel = NULL;
+          if (el && parts.count == 2 && AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute, &sel) == kAXErrorSuccess) {
+            CFRange r; AXValueGetValue((AXValueRef)sel, kAXValueCFRangeType, &r); CFRelease(sel);
+            CFIndex n = [parts[0] intValue];
+            CFRange nr = CFRangeMake(r.location - n, n);
+            AXValueRef rv = AXValueCreate(kAXValueCFRangeType, &nr);
+            AXError e1 = AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute, rv);
+            AXError e2 = AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute, (__bridge CFStringRef)parts[1]);
+            fprintf(stderr, "AXREPL %d %d\n", e1, e2);
+            CFRelease(rv);
+          }
+          if (el) CFRelease(el);
+        }
+        else if ([tok hasPrefix:@"AXSET:"]) {
+          AXUIElementRef el = focused();
+          if (el) {
+            NSString *v = [tok substringFromIndex:6];
+            AXUIElementSetAttributeValue(el, kAXValueAttribute, (__bridge CFStringRef)v);
+            CFRange r = CFRangeMake((CFIndex)v.length, 0);
+            AXValueRef rv = AXValueCreate(kAXValueCFRangeType, &r);
+            AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute, rv);
+            CFRelease(rv);
+            CFRelease(el);
+          }
+        }
         else if ([tok hasPrefix:@"SLEEP:"]) { sleepMs([[tok substringFromIndex:6] intValue]); continue; }
         else if ([tok hasPrefix:@"BSREP:"]) {
           int reps = [[tok substringFromIndex:6] intValue];
@@ -233,10 +296,15 @@ static CGEventRef dumpCb(CGEventTapProxy proxy, CGEventType type, CGEventRef e, 
 // Depth-first search under `el` for the first element with AXRole == role (bounded depth).
 static AXUIElementRef findRole(AXUIElementRef el, CFStringRef role, int depth) {
   if (depth > 25) return NULL;
-  CFTypeRef r = NULL;
+  CFTypeRef r = NULL, sr = NULL;
   if (AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &r) == kAXErrorSuccess && r) {
     bool match = CFEqual(r, role);
     CFRelease(r);
+    // never a password field (same role, AXSecureTextField subrole): typing there turns on secure input
+    if (match && AXUIElementCopyAttributeValue(el, kAXSubroleAttribute, &sr) == kAXErrorSuccess && sr) {
+      if (CFEqual(sr, kAXSecureTextFieldSubrole)) match = false;
+      CFRelease(sr);
+    }
     if (match) { CFRetain(el); return el; }
   }
   CFTypeRef kids = NULL;
@@ -255,6 +323,10 @@ static AXUIElementRef findRole(AXUIElementRef el, CFStringRef role, int depth) {
 static int focusFirst(NSString *role) {
   enableAXForFront();
   usleep(800000);
+  return focusRole(role);
+}
+
+static int focusRole(NSString *role) {
   pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
   AXUIElementRef app = AXUIElementCreateApplication(pid);
   CFTypeRef win = NULL;
@@ -289,6 +361,16 @@ int main(int argc, const char *argv[]) {
       NSRunningApplication *a = NSWorkspace.sharedWorkspace.frontmostApplication;
       NSString *role; NSString *v = readFocused(&role);
       printf("front=%s role=%s value=%s\n", a.bundleIdentifier.UTF8String, role.UTF8String, jsonStr(v).UTF8String);
+      return 0;
+    }
+    if ([cmd isEqual:@"axinfo"]) return axInfo();
+    if ([cmd isEqual:@"stall"] && argc >= 5) {
+      int ms = atoi(argv[2]), count = atoi(argv[3]), gap = atoi(argv[4]);
+      for (int i = 0; i < count; i++) {
+        [[NSDistributedNotificationCenter defaultCenter] postNotificationName:@"org.viskey.debug.stall" object:@(ms).stringValue
+                                                                     userInfo:nil deliverImmediately:YES];
+        sleepMs(ms + gap);
+      }
       return 0;
     }
     if ([cmd isEqual:@"activate"] && argc >= 3) {
@@ -377,7 +459,16 @@ int main(int argc, const char *argv[]) {
           double ms = -[t0 timeIntervalSinceNow] * 1000.0;
           sleepMs(settle);
           NSString *got = readFocused(&role);
-          if (readFile.length) {
+          if ([readFile isEqualToString:@"@title"]) {
+            // editors whose focused element is a hidden input: the page mirrors its text in the title
+            pid_t fpid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+            AXUIElementRef app = AXUIElementCreateApplication(fpid);
+            CFTypeRef win = NULL, title = NULL;
+            AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &win);
+            if (win) { AXUIElementCopyAttributeValue((AXUIElementRef)win, kAXTitleAttribute, &title); CFRelease(win); }
+            CFRelease(app);
+            got = title ? (__bridge_transfer NSString *)title : nil;
+          } else if (readFile.length) {
             typeKeys(@"{CMD+s}", 40);
             sleepMs(700);
             got = [NSString stringWithContentsOfFile:readFile.stringByExpandingTildeInPath encoding:NSUTF8StringEncoding error:nil];

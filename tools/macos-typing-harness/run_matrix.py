@@ -21,6 +21,18 @@ APPS = {
                            clear='{CLEAR}', prefix='', role='AXTextArea'),
     'safari': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
                          'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari', clear='{CLEAR}', prefix='', role='AXTextArea'),
+    # corpus_focus.tsv: every case moves focus to the text input, so each starts back in the textarea
+    'safari-focus': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                               'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                         clear='{CLEAR}', prefix='{AXFOCUS:AXTextArea}{SLEEP:300}', role='AXTextArea'),
+    # contenteditable div (WebKit reports it as AXTextArea)
+    'safari-ce': dict(setup='open -a Safari ~/vk/ce.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                            'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                      clear='{CLEAR}', prefix='', role='AXTextArea'),
+    # hidden-input editor (Docs-like): the focused textarea is emptied after every input; read the title
+    'safari-hidden': dict(setup='open -a Safari ~/vk/hidden.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                                'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                          clear='{CLEAR}', prefix='', role='AXTextArea', readfile='@title', extract='hxtitle'),
     'safari-url': dict(setup='open -a Safari ~/vk/page.html; sleep 4', bundle='com.apple.Safari',
                        clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'chrome': dict(setup='open -a "Google Chrome" ~/vk/page.html --args --no-first-run --no-default-browser-check; sleep 6; open -W ~/vk/VKDrive.app --args activate com.google.Chrome; '
@@ -65,6 +77,8 @@ def simulate(cases, im):
 def extract(profile, got):
     if got is None:
         return None
+    if profile.get('extract') == 'hxtitle':
+        return got[3:] if got.startswith('HX:') else None
     if profile.get('extract') == 'lastline':
         lines = [l for l in got.split('\n') if l.strip()]
         last = lines[-1] if lines else ''
@@ -81,18 +95,31 @@ def run_one(args, app, cases, delay, sim):
                 and c['id'] not in prof.get('skip_ids', ())]
     jl = ''.join(json.dumps(dict(id=c['id'], keys=c['keys']), ensure_ascii=False) + '\n' for c in runcases)
     vm(args, 'cat > ~/vk/cases.jsonl', inp=jl.encode())
+    vm(args, 'pkill -f "VKDrive.app/Contents/MacOS/VKDrive run" ; true')   # a previous run that overran --max-wait
     vm(args, prof['setup'])
     if prof.get('bundle'):
         vm(args, f'open -W ~/vk/VKDrive.app --args activate {prof["bundle"]} 2>/dev/null; sleep 1')
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"
     vm(args, 'rm -f /tmp/vkrun.out; open --stdout /tmp/vkrun.out --stderr /tmp/vkrun.err ~/vk/VKDrive.app --args run '
              f'$HOME/vk/cases.jsonl {delay} {args.settle} {q(prof["clear"])} {q(prof["prefix"])} {q(prof.get("role", ""))} {q(prof.get("readfile", ""))}')
+    staller = None
+    if args.stall:
+        # Blocks VisKey's main thread for --stall ms every --stall-gap ms while the run types
+        # (VisKey must run with `debugStallHook` on; vm_e2e/run_matrix set it).
+        loop = f'sh ~/vk/stall_loop.sh {args.stall} {args.stall_gap}'
+        staller = subprocess.Popen(['tart', 'exec', args.vm, 'sh', '-c', loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.time()
     while True:
         out, _ = vm(args, 'cat /tmp/vkrun.out 2>/dev/null')
-        if out.rstrip().endswith('DONE') or time.time() - t0 > args.max_wait:
+        if out.rstrip().endswith('DONE'):
+            break
+        if time.time() - t0 > args.max_wait:
+            print(f'{app}: gave up after {args.max_wait} s; cases not typed yet count as missing', flush=True)
             break
         time.sleep(5)
+    if staller:
+        staller.kill()
+        vm(args, 'pkill -f stall_loop.sh ; true')
     got = {}
     for l in out.splitlines():
         if l.startswith('{'):
@@ -129,14 +156,17 @@ def main():
     ap.add_argument('--only', help='comma list of case ids / tags')
     ap.add_argument('--settle', type=int, default=400)
     ap.add_argument('--variant', default='', help='label stored with results, e.g. autocorrect-on')
-    ap.add_argument('--max-wait', type=int, default=1500)
+    ap.add_argument('--max-wait', type=int, default=5400)
+    ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
+    ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
     args = ap.parse_args()
     corpus = args.corpus or os.path.join(HERE, f'corpus_{args.im}.tsv')
     cases = load_corpus(corpus)
     if args.only:
         sel = set(args.only.split(','))
         cases = [c for c in cases if c['id'] in sel or c['tag'] in sel]
-    vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
+    vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
+             f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
     sim = simulate(cases, args.im)
     for app in args.apps.split(','):
         for d in args.delays.split(','):

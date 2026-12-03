@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>HX:</title></head>
+<body><h3>hidden-input editor</h3>
+<!-- Like Google Docs / canvas editors: keys go to an off-screen textarea that is emptied after
+     every input; the visible text lives in the page's own model (mirrored into the title so the
+     harness can read it back). Its AX value / caret say nothing about the text on screen. -->
+<div id="view" style="border:1px solid #888;min-height:120px;width:600px;white-space:pre-wrap"></div>
+<textarea id="ta" style="position:absolute;left:-2000px;top:0;opacity:0"></textarea>
+<script>
+let model = '';
+const ta = document.getElementById('ta'), view = document.getElementById('view');
+function show() { view.textContent = model; document.title = 'HX:' + model; }
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Backspace') { e.preventDefault(); model = Array.from(model).slice(0, -1).join(''); show(); }
+  else if (e.metaKey && e.key === 'a') { e.preventDefault(); model = ''; show(); }
+});
+ta.addEventListener('input', () => { model += ta.value; ta.value = ''; show(); });
+ta.focus();
+</script>
+</body></html>
