@@ -207,8 +207,19 @@ def check_linux_brand(tokens):
     except (ValueError, SyntaxError) as e:
         failures.append("viskey_settings.py: BRAND is not a literal dict: %s" % e)
         return
-    light, dark = brand.get(False, {}), brand.get(True, {})
-    defined = {k: (light[k].upper(), dark[k].upper()) for k in light if k in dark}
+    if not isinstance(brand, dict) or not all(isinstance(brand.get(m), dict) for m in (False, True)):
+        failures.append("viskey_settings.py: BRAND must be {False: {...}, True: {...}}")
+        return
+    light, dark = brand[False], brand[True]
+    defined = {}
+    for k in light:
+        if k not in dark:
+            continue
+        if not (isinstance(light[k], str) and isinstance(dark[k], str)):
+            failures.append("viskey_settings.py BRAND: %s must be \"#RRGGBB\" strings, got %r / %r"
+                            % (k, light[k], dark[k]))
+            continue
+        defined[k] = (light[k].upper(), dark[k].upper())
     check_roles("viskey_settings.py BRAND", defined, LINUX_BRAND_ROLES, tokens)
 
 

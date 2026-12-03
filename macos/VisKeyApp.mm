@@ -51,6 +51,7 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (assign, nonatomic) BOOL lastTrusted;
 @property (assign, nonatomic) BOOL loggedTapFailure;
 @property (assign, nonatomic) BOOL tapTrusted;  // Accessibility trust seen by the last tap refresh
+@property (assign, nonatomic) NSUInteger permissionTicks;
 @property (copy, nonatomic) NSArray<NSString *> *lastTextSubstitutions;
 
 - (void)toggleVietnameseMode:(id)sender;
@@ -1043,7 +1044,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     [self setupStatusBar];
     [self setupEventTap];
 
-    self.lastTrusted = AXIsProcessTrusted() ? YES : NO;
+    self.lastTrusted = AXIsProcessTrusted() && self.eventTap ? YES : NO;
+    self.model.accessibilityRefused = AXIsProcessTrusted() && !self.eventTap;
     __weak VisKeyController *weakSelf = self;
     self.permissionTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer *timer) {
         [weakSelf permissionTick];
@@ -1054,6 +1056,12 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
            selector:@selector(handleActiveAppChanged:)
                name:NSWorkspaceDidActivateApplicationNotification
              object:nil];
+    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidWakeNotification
+                                                                    object:nil
+                                                                     queue:[NSOperationQueue mainQueue]
+                                                                usingBlock:^(NSNotification *note) {
+        [weakSelf probeEventTapPermission];
+    }];
 
     if (!self.model.onboardingDone || !self.lastTrusted) {
         [self showOnboarding];
@@ -1229,14 +1237,18 @@ static CGEventRef VKProbeTapCallback(CGEventTapProxy, CGEventType, CGEventRef ev
     return event;
 }
 
-/// Asks the window server whether this process may tap keys right now, by creating (and at once
-/// dropping) a listen-only tap. AXIsProcessTrusted() is cached per process and can keep answering YES
-/// after Accessibility is revoked (seen with `tccutil reset Accessibility`), and the old tap keeps
-/// reporting enabled while the window server holds every key for it; a new tap is refused at once.
-/// Listen-only, never added to a run loop: it cannot delay or drop a key.
+/// Asks the window server whether this process may still install VisKey's tap, by creating (and at once
+/// dropping) a probe tap. AXIsProcessTrusted() is cached per process and can keep answering YES after
+/// Accessibility is revoked (seen with `tccutil reset Accessibility`), and the old tap keeps reporting
+/// enabled while the window server holds every key for it; a new tap is refused at once.
+/// The probe needs the same privilege as the real tap: a filtering (kCGEventTapOptionDefault) tap.
+/// A listen-only keyboard probe would also pass with Input Monitoring alone and miss the revoke.
+/// Its mask is kCGEventNull, an event that is never delivered, and it sits at the tail and is never
+/// added to a run loop, so it cannot delay or drop an event. Only called while a tap is installed,
+/// i.e. permission was granted to this process: no permission prompt (checked in a VM).
 static BOOL VKCanCreateEventTap(void) {
-    CFMachPortRef probe = CGEventTapCreate(kCGHIDEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly,
-                                           CGEventMaskBit(kCGEventKeyDown), VKProbeTapCallback, NULL);
+    CFMachPortRef probe = CGEventTapCreate(kCGHIDEventTap, kCGTailAppendEventTap, kCGEventTapOptionDefault,
+                                           CGEventMaskBit(kCGEventNull), VKProbeTapCallback, NULL);
     if (!probe) return NO;
     CFMachPortInvalidate(probe);
     CFRelease(probe);
@@ -1269,20 +1281,39 @@ static BOOL VKCanCreateEventTap(void) {
     if (!self.eventTap) [self setupEventTap];
 }
 
+// The probe tap runs every 4th permission tick (6 s), and right away on app activation and wake.
+static const NSUInteger kVKProbeEveryTicks = 4;
+
 - (void)permissionTick {
-    BOOL trusted = AXIsProcessTrusted() ? YES : NO;
+    self.permissionTicks++;
+    [self refreshPermissionProbing:self.permissionTicks % kVKProbeEveryTicks == 0];
+}
+
+/// App switch / wake: re-check a cached "trusted" with the probe tap now instead of at the next slow tick.
+- (void)probeEventTapPermission {
+    if (self.eventTap && !VKCanCreateEventTap()) [self refreshPermissionProbing:YES];
+}
+
+- (void)refreshPermissionProbing:(BOOL)probe {
+    BOOL axTrusted = AXIsProcessTrusted() ? YES : NO;
     BOOL wasEnabled = [self eventTapEnabled];
     // A cached YES is double-checked while a tap is installed: a revoked tap swallows every key and
     // click system-wide, so it must go as soon as permission is gone. (Without a tap, creating one is
     // the check.)
-    if (trusted && self.eventTap && !VKCanCreateEventTap()) trusted = NO;
+    BOOL trusted = axTrusted;
+    if (trusted && probe && self.eventTap && !VKCanCreateEventTap()) trusted = NO;
     [self refreshEventTapTrusted:trusted];
+    // Effective trust: AX says yes and the window server let us install the tap. Onboarding, Settings and
+    // the popover read it through the model, so they agree with the off icon and do not flap while the
+    // cached AX answer and the refused tap disagree.
+    BOOL effective = axTrusted && self.eventTap != NULL;
+    self.model.accessibilityRefused = axTrusted && !effective;
     if (wasEnabled != [self eventTapEnabled]) [self syncStatusItem];
     NSArray<NSString *> *subs = [self.model activeTextSubstitutions];
     BOOL subsChanged = self.lastTextSubstitutions && ![subs isEqualToArray:self.lastTextSubstitutions];
     self.lastTextSubstitutions = subs;
-    if (trusted != self.lastTrusted || subsChanged) {
-        self.lastTrusted = trusted;
+    if (effective != self.lastTrusted || subsChanged) {
+        self.lastTrusted = effective;
         [self.model notifyEnvironmentChanged];
     }
 }
@@ -1402,7 +1433,7 @@ static BOOL VKCanCreateEventTap(void) {
         self.onboarding = [[VKOnboardingWindowController alloc] initWithModel:self.model snapshot:NO];
         __weak VisKeyController *weakSelf = self;
         self.onboarding.onPermissionGranted = ^{
-            [weakSelf refreshEventTapTrusted:AXIsProcessTrusted() ? YES : NO];
+            [weakSelf refreshPermissionProbing:YES];
         };
     }
     [self.onboarding showStep:self.model.onboardingDone ? 2 : 1];
@@ -1467,6 +1498,7 @@ static BOOL VKCanCreateEventTap(void) {
 }
 
 - (void)handleActiveAppChanged:(NSNotification *)notification {
+    [self probeEventTapPermission];
     NSRunningApplication *app = notification.userInfo[NSWorkspaceApplicationKey];
     NSString *bundleId = app.bundleIdentifier;
     const bool own = !bundleId || [bundleId isEqualToString:[self ownBundleId]];

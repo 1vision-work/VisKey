@@ -146,6 +146,9 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 @property (nonatomic, copy, nullable) NSString *currentAppBundleId;  // last frontmost app other than VisKey
 @property (nonatomic, copy, nullable) NSString *currentAppName;
 @property (nonatomic, strong, nullable) NSNumber *demoAccessibilityTrusted;
+/// Set by the app when AXIsProcessTrusted() (cached per process) says YES but the window server refuses
+/// an event tap, i.e. Accessibility was revoked behind the cache. Makes -accessibilityTrusted NO.
+@property (nonatomic) BOOL accessibilityRefused;
 @property (nonatomic, strong, nullable) NSNumber *demoSystemCtrlSpace;
 @property (nonatomic, strong, nullable) NSNumber *demoSecureInput;
 @property (nonatomic, strong, nullable) NSArray<NSString *> *demoTextSubstitutions;
@@ -184,7 +187,7 @@ typedef NS_ENUM(NSInteger, VKSettingsPage) {
 + (nullable NSImage *)iconForBundle:(NSString *)bundleId;
 
 // Environment queries
-- (BOOL)accessibilityTrusted;
+- (BOOL)accessibilityTrusted;    // AXIsProcessTrusted() and not refused by the window server (below)
 - (BOOL)systemUsesCtrlSpace;     // macOS "Select the previous input source" = ⌃Space and enabled
 - (BOOL)hasHotkeyConflict;
 - (BOOL)secureInputActive;

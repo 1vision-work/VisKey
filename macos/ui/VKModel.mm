@@ -647,7 +647,7 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
 
 - (BOOL)accessibilityTrusted {
     if (self.demoAccessibilityTrusted) return self.demoAccessibilityTrusted.boolValue;
-    return AXIsProcessTrusted() ? YES : NO;
+    return AXIsProcessTrusted() && !self.accessibilityRefused ? YES : NO;
 }
 
 - (BOOL)systemUsesCtrlSpace {
