@@ -56,10 +56,21 @@ NSFont *VKMono(CGFloat size, NSFontWeight weight);
 /// Draws the VisKey symbol (jade chevron + "V") from design/icons/symbol.svg (64x64 viewBox)
 /// scaled into `rect`. Works in flipped and non-flipped contexts.
 void VKDrawMark(NSRect rect, NSColor *chevronColor, NSColor *vColor);
-/// Draws the rounded app icon (design/icons/appicon-1024.svg) filling `rect`.
+/// macOS app icon outline: superellipse |x|^5 + |y|^5 = 1 filling `rect` (design/icons/appicon-macos.svg).
+NSBezierPath *VKSquirclePath(NSRect rect);
+/// Draws the app icon body + mark (design/icons/appicon-macos.svg, same as AppIcon.icns) filling `rect`.
 void VKDrawAppIcon(NSRect rect);
-/// Template image of the mark for the status bar.
+/// Template image of the mark for the status bar (fallback when the bundle has no menubar-*.png).
 NSImage *VKStatusMarkImage(CGFloat pointSize);
+
+typedef NS_ENUM(NSInteger, VKStatusIconState) {
+    VKStatusIconVietnamese,   // design/icons/menubar-vi.svg
+    VKStatusIconEnglish,      // design/icons/menubar-en.svg
+    VKStatusIconOff,          // design/icons/menubar-off.svg: no Accessibility permission / no event tap
+};
+/// 18 pt template image for the menu bar status item (menubar-{vi,en,off}.png + @2x from the app bundle,
+/// built by scripts/gen-brand-assets.sh). Falls back to the drawn mark when the resources are missing.
+NSImage *VKStatusIconImage(VKStatusIconState state);
 
 /// SF Symbol (macOS 11+) or nil if the name is unknown.
 NSImage *_Nullable VKSymbol(NSString *name, CGFloat pointSize, NSFontWeight weight);

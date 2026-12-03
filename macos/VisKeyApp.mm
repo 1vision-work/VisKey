@@ -1147,6 +1147,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 }
 
 - (void)environmentDidChange:(NSNotification *)n {
+    [self syncStatusItem];  // Accessibility granted / revoked -> off icon
     if (self.popover.shown) [self.popoverController reload];
 }
 
@@ -1187,6 +1188,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         CGEventTapEnable(tap, true);
     });
     NSLog(@"[VisKey] Event tap installed (own thread).");
+    [self syncStatusItem];  // leave the "off" menu bar icon
 }
 
 - (void)permissionTick {
@@ -1231,9 +1233,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 - (void)setupStatusBar {
     self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
     NSStatusBarButton *button = self.statusItem.button;
-    button.image = VKStatusMarkImage(16);
-    button.imagePosition = NSImageLeft;
-    button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    // Brand menu bar glyphs (design/icons/menubar-*.svg): the icon alone carries the VI / EN / off state.
+    button.imagePosition = NSImageOnly;
     button.target = self;
     button.action = @selector(statusItemClicked:);
     [button sendActionOn:(NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp)];
@@ -1251,8 +1252,14 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     NSStatusBarButton *button = self.statusItem.button;
     if (!button) return;
     BOOL vi = self.model.vietnameseEnabled;
-    button.title = vi ? @" VI" : @" EN";
-    button.toolTip = vi ? @"VisKey — đang gõ Tiếng Việt" : @"VisKey — đang gõ Tiếng Anh";
+    // "Off" = keys are not reaching VisKey (no Accessibility permission or no event tap). Snapshot mode
+    // never installs a tap, so it shows the VI / EN state of the model.
+    BOOL off = !self.snapshotMode && (!AXIsProcessTrusted() || !self.eventTap);
+    VKStatusIconState state = off ? VKStatusIconOff : (vi ? VKStatusIconVietnamese : VKStatusIconEnglish);
+    button.image = VKStatusIconImage(state);
+    button.title = @"";
+    button.toolTip = off ? @"VisKey — chưa nhận phím (cần quyền Trợ năng)"
+                   : (vi ? @"VisKey — đang gõ Tiếng Việt" : @"VisKey — đang gõ Tiếng Anh");
 }
 
 - (void)statusItemClicked:(id)sender {
@@ -1577,6 +1584,46 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     }
 }
 
+/// The three status item images (VI, EN, off) as the menu bar draws template images: black at 85 % on a
+/// light bar, white on a dark bar. Rendered at 2x.
+- (BOOL)writeMenuBarStripDark:(BOOL)dark path:(NSString *)path {
+    const CGFloat W = 132, H = 24, scale = 2.0;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:(NSInteger)(W * scale)
+                                                                    pixelsHigh:(NSInteger)(H * scale)
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:0];
+    if (!rep) return NO;
+    rep.size = NSMakeSize(W, H);
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:ctx];
+    [(dark ? VKHex(0x1E1F22) : VKHex(0xF2F2F4)) setFill];
+    NSRectFill(NSMakeRect(0, 0, W, H));
+    NSColor *ink = dark ? [NSColor whiteColor] : VKHexA(0x000000, 0.85);
+    const VKStatusIconState states[3] = {VKStatusIconVietnamese, VKStatusIconEnglish, VKStatusIconOff};
+    for (int i = 0; i < 3; i++) {
+        NSImage *img = VKStatusIconImage(states[i]);
+        NSRect dst = NSMakeRect(15 + i * 40, (H - 18) / 2.0, 18, 18);
+        NSImage *tinted = [NSImage imageWithSize:dst.size flipped:NO drawingHandler:^BOOL(NSRect b) {
+            [img drawInRect:b];
+            [ink set];
+            NSRectFillUsingOperation(b, NSCompositingOperationSourceAtop);
+            return YES;
+        }];
+        [tinted drawInRect:dst];
+    }
+    [ctx flushGraphics];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return png && [png writeToFile:path atomically:YES];
+}
+
 - (void)runSnapshotsInto:(NSString *)dir {
     NSString *outDir = [dir stringByStandardizingPath];
     NSError *err = nil;
@@ -1647,6 +1694,13 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         if ([self renderView:hv window:w appearance:dark path:path]) [written addObject:path];
         else failures++;
         [w close];
+    }
+
+    for (int dark = 0; dark < 2; dark++) {
+        NSString *path = [outDir stringByAppendingPathComponent:
+                                     dark ? @"macos-menubar-dark.png" : @"macos-menubar-light.png"];
+        if ([self writeMenuBarStripDark:dark path:path]) [written addObject:path];
+        else failures++;
     }
 
     @autoreleasepool {

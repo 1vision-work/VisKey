@@ -29,6 +29,21 @@ REQUIRED_PLATFORM = {
     "linux": ["clamp-width"],
 }
 
+# VKTheme (macos/ui/VKUIKit.mm) colors that must equal a tokens.json role, light and dark.
+# Not listed on purpose: VKTheme.surface (dark #16181C, an inset well inside a group-bg card, where the token's
+# #1F2226 would vanish) and helper tints that have no token (sidebarBg, hoverBg, accentTint, ...).
+MACOS_THEME_ROLES = {
+    "windowBg": "window-bg", "groupBg": "group-bg", "separator": "separator", "text": "text",
+    "textSecondary": "text-secondary", "primary": "primary", "primaryFill": "primary-fill",
+    "primaryTint": "primary-tint", "sidebarSelected": "sidebar-selected", "accentText": "accent-text",
+    "accentGraphic": "accent-graphic", "warning": "warning", "error": "error", "controlBg": "control-bg",
+    "controlBorder": "control-border", "toggleOff": "toggle-off",
+}
+VKUIKIT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "macos", "ui", "VKUIKit.mm")
+# Contrast keys: background role in tokens, or "on-primary" (white text on the role itself).
+CONTRAST_BACKGROUNDS = {"bg": ("semantic", "bg"), "surface": ("semantic", "surface")}
+AA_TEXT = 4.5
+
 failures = []
 
 
@@ -62,6 +77,66 @@ def walk_hash_strings(path, node):
         check(HEX_COLOR.match(node) is not None, "%s: malformed color %r" % (path, node))
 
 
+def luminance(hex_color):
+    c = [int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+    c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def check_contrast(tokens):
+    """Documented contrast numbers (issue #6) must match the colors, and text roles must pass WCAG AA."""
+    for section in ("semantic", "ui"):
+        for name, role in tokens.get(section, {}).items():
+            spec = role.get("contrast")
+            if spec is None:
+                continue
+            path = "%s.%s.contrast" % (section, name)
+            check(isinstance(spec, dict) and spec, "%s must be an object {background: \"light / dark\"}" % path)
+            for bg_key, text in (spec.items() if isinstance(spec, dict) else []):
+                m = re.match(r"^(\d+\.\d\d) / (\d+\.\d\d)$", text if isinstance(text, str) else "")
+                check(m is not None, "%s.%s: expected \"x.xx / y.yy\", got %r" % (path, bg_key, text))
+                if not m:
+                    continue
+                for i, mode in enumerate(("light", "dark")):
+                    if bg_key == "on-primary":
+                        fg, bg = tokens["semantic"]["on-primary"][mode], role[mode]
+                    else:
+                        check(bg_key in CONTRAST_BACKGROUNDS, "%s: unknown background %r" % (path, bg_key))
+                        if bg_key not in CONTRAST_BACKGROUNDS:
+                            break
+                        sec, bg_name = CONTRAST_BACKGROUNDS[bg_key]
+                        fg, bg = role[mode], tokens[sec][bg_name][mode]
+                    actual = contrast(fg, bg)
+                    documented = float(m.group(i + 1))
+                    check(abs(actual - documented) <= 0.006,
+                          "%s.%s %s: documented %.2f, computed %.2f" % (path, bg_key, mode, documented, actual))
+                    check(actual >= AA_TEXT, "%s.%s %s: %.2f is below WCAG AA %.1f" % (path, bg_key, mode, actual, AA_TEXT))
+
+
+def check_macos_theme(tokens):
+    try:
+        src = open(VKUIKIT_PATH, encoding="utf-8").read()
+    except OSError as e:
+        failures.append("cannot read %s: %s" % (VKUIKIT_PATH, e))
+        return
+    defined = {m.group(1): ("#" + m.group(2).upper(), "#" + m.group(3).upper())
+               for m in re.finditer(r"VK_COLOR\((\w+),\s*0x([0-9A-Fa-f]{6}),\s*0x([0-9A-Fa-f]{6})\)", src)}
+    roles = dict(tokens.get("semantic", {}), **tokens.get("ui", {}))
+    for theme_name, role_name in MACOS_THEME_ROLES.items():
+        check(theme_name in defined, "VKUIKit.mm: VKTheme.%s not found" % theme_name)
+        role = roles.get(role_name)
+        check(role is not None, "tokens: role %s missing" % role_name)
+        if theme_name in defined and role is not None:
+            want = (role["light"].upper(), role["dark"].upper())
+            check(defined[theme_name] == want, "VKTheme.%s is %s / %s, tokens %s is %s / %s"
+                  % ((theme_name,) + defined[theme_name] + (role_name,) + want))
+
+
 def main():
     try:
         with open(TOKENS_PATH, encoding="utf-8") as f:
@@ -91,6 +166,9 @@ def main():
     roles = set(tokens.get("semantic", {})) | set(tokens.get("ui", {}))
     for name in tokens.get("colorsets", []):
         check(name in roles, "colorsets: %r is not defined in semantic or ui" % name)
+
+    check_contrast(tokens)
+    check_macos_theme(tokens)
 
     # Layout
     layout = tokens.get("layout")

@@ -124,13 +124,29 @@ void VKDrawMark(NSRect rect, NSColor *chevronColor, NSColor *vColor) {
     [v stroke];
 }
 
+NSBezierPath *VKSquirclePath(NSRect rect) {
+    // Same curve as scripts/brand_assets.py (n = 5, 256 points), so the drawn icon matches AppIcon.icns.
+    const CGFloat n = 5.0;
+    const int steps = 256;
+    CGFloat cx = NSMidX(rect), cy = NSMidY(rect), ax = rect.size.width / 2.0, ay = rect.size.height / 2.0;
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    for (int i = 0; i < steps; i++) {
+        CGFloat t = 2.0 * M_PI * i / steps, c = cos(t), s = sin(t);
+        NSPoint p = NSMakePoint(cx + ax * copysign(pow(fabs(c), 2.0 / n), c), cy + ay * copysign(pow(fabs(s), 2.0 / n), s));
+        if (i == 0) [path moveToPoint:p];
+        else [path lineToPoint:p];
+    }
+    [path closePath];
+    return path;
+}
+
 void VKDrawAppIcon(NSRect rect) {
     BOOL flipped = VKContextFlipped();
     CGFloat side = MIN(rect.size.width, rect.size.height);
     CGFloat k = side / 80.4;
     NSRect body = NSMakeRect(NSMidX(rect) - side / 2.0, NSMidY(rect) - side / 2.0, side, side);
 
-    NSBezierPath *bodyPath = [NSBezierPath bezierPathWithRoundedRect:body xRadius:18.0 * k yRadius:18.0 * k];
+    NSBezierPath *bodyPath = VKSquirclePath(body);
     NSGradient *grad = [[NSGradient alloc] initWithStartingColor:VKHex(0x5266F7) endingColor:VKHex(0x2433B5)];
     [grad drawInBezierPath:bodyPath angle:(flipped ? 90.0 : -90.0)];
 
@@ -143,8 +159,7 @@ void VKDrawAppIcon(NSRect rect) {
     [[NSBezierPath bezierPathWithRoundedRect:inner xRadius:13.0 * k yRadius:13.0 * k] fill];
 
     // Rim highlight.
-    NSBezierPath *rim = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(body, 0.4 * k, 0.4 * k)
-                                                        xRadius:17.6 * k yRadius:17.6 * k];
+    NSBezierPath *rim = VKSquirclePath(NSInsetRect(body, 0.5 * k, 0.5 * k));
     rim.lineWidth = MAX(0.8 * k, 0.5);
     [VKHexA(0xFFFFFF, 0.18) setStroke];
     [rim stroke];
@@ -167,6 +182,26 @@ NSImage *VKStatusMarkImage(CGFloat pointSize) {
     }];
     [img setTemplate:YES];
     return img;
+}
+
+NSImage *VKStatusIconImage(VKStatusIconState state) {
+    static NSImage *cache[3];
+    NSInteger i = MAX(0, MIN((NSInteger)state, 2));
+    if (!cache[i]) {
+        NSString *names[3] = {@"menubar-vi", @"menubar-en", @"menubar-off"};
+        // imageNamed: pairs name.png with name@2x.png from Contents/Resources.
+        NSImage *img = [[NSImage imageNamed:names[i]] copy];
+        if (img) {
+            img.size = NSMakeSize(18, 18);
+        } else {
+            img = VKStatusMarkImage(16);
+        }
+        [img setTemplate:YES];
+        img.accessibilityDescription = state == VKStatusIconVietnamese ? @"VisKey: Tiếng Việt"
+                                     : state == VKStatusIconEnglish ? @"VisKey: English" : @"VisKey: đang tắt";
+        cache[i] = img;
+    }
+    return cache[i];
 }
 
 NSImage *VKSymbol(NSString *name, CGFloat pointSize, NSFontWeight weight) {

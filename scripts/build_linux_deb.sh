@@ -75,6 +75,11 @@ grep -qx "VERSION = \"$APP_VER\"" "$DEB_STAGE/usr/share/viskey/ibus/viskey_versi
 cp "$ROOT_DIR/design/icons/appicon-1024.svg" "$DEB_STAGE/usr/share/viskey/icons/"
 cp "$ROOT_DIR/design/icons/appicon-1024.svg" "$DEB_STAGE/usr/share/icons/hicolor/scalable/apps/org.viskey.Settings.svg"
 cp "$ICON_SRC"/viskey-*-symbolic.svg "$DEB_STAGE/usr/share/viskey/icons/hicolor/scalable/actions/"
+# Raster app icons (scripts/gen-brand-assets.sh) for panels and docks that do not scale the SVG well.
+for png in "$ROOT_DIR"/linux/ibus/icons/hicolor/*x*/apps/org.viskey.Settings.png; do
+    size_dir="$(basename "$(dirname "$(dirname "$png")")")"
+    install -D -m 0644 "$png" "$DEB_STAGE/usr/share/icons/hicolor/$size_dir/apps/org.viskey.Settings.png"
+done
 
 cat > "$DEB_STAGE/usr/libexec/ibus-engine-viskey" <<'EOF'
 #!/usr/bin/env bash

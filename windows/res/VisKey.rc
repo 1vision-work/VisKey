@@ -3,6 +3,7 @@
 #pragma code_page(65001)
 
 #include <winresrc.h>
+#include "resource.h"
 
 #ifndef VISKEY_VERSION_MAJOR
 #define VISKEY_VERSION_MAJOR 0
@@ -17,8 +18,14 @@
 #define VISKEY_VERSION_STR "0.0.0"
 #endif
 
-// Lowest icon ID: Explorer uses it as the application icon.
-1 ICON "VisKey.ico"
+// Lowest icon ID: Explorer uses it as the application icon. All icons: scripts/gen-brand-assets.sh.
+IDI_APP ICON "VisKey.ico"
+IDI_TRAY_VI_LIGHT  ICON "tray-vi-light.ico"
+IDI_TRAY_VI_DARK   ICON "tray-vi-dark.ico"
+IDI_TRAY_EN_LIGHT  ICON "tray-en-light.ico"
+IDI_TRAY_EN_DARK   ICON "tray-en-dark.ico"
+IDI_TRAY_OFF_LIGHT ICON "tray-off-light.ico"
+IDI_TRAY_OFF_DARK  ICON "tray-off-dark.ico"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    VISKEY_VERSION_MAJOR, VISKEY_VERSION_MINOR, VISKEY_VERSION_PATCH, 0

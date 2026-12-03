@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/brand/lockup-horizontal-dark.svg">
+    <img src="design/brand/lockup-horizontal.svg" alt="VisKey" width="300">
+  </picture>
+</p>
+
 # VisKey — Bộ Gõ Tiếng Việt Đa Nền Tảng (macOS, Linux & Windows)
 
 [![CI](https://github.com/1vision-work/VisKey/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/1vision-work/VisKey/actions/workflows/ci.yml)
@@ -22,7 +29,7 @@
 ## 1. Giấy phép & Mã nguồn
 
 * **Giấy phép MIT** ([`LICENSE`](LICENSE), Copyright (c) 2026 VisKey Project): được tự do sử dụng, sửa đổi, phân phối lại và dùng cho mục đích thương mại, với điều kiện giữ nguyên thông báo bản quyền và nội dung giấy phép trong các bản sao.
-* **Không nhúng mã hay thư viện bên thứ ba:** kho mã không chứa thư viện, font chữ hay bộ biểu tượng của bên thứ ba (vì vậy không có thông báo ghi công bên thứ ba bắt buộc nào). Các biểu tượng trong `design/icons/` và `linux/ibus/icons/` là SVG của dự án. Ứng dụng chỉ dùng API và tài nguyên có sẵn của hệ điều hành: Cocoa/CoreGraphics/Carbon trên macOS (kể cả SF Symbols), Win32/Direct2D/DirectWrite trên Windows (kể cả font biểu tượng Segoe Fluent Icons / Segoe MDL2 Assets nếu máy có), IBus + GTK4/libadwaita (hoặc Tkinter) trên Linux.
+* **Không nhúng mã hay thư viện bên thứ ba:** kho mã không chứa thư viện, font chữ hay bộ biểu tượng của bên thứ ba (vì vậy không có thông báo ghi công bên thứ ba bắt buộc nào). Các biểu tượng trong `design/icons/` và `linux/ibus/icons/` là SVG của dự án; mọi ảnh raster (`.icns`, `.ico`, PNG) được dựng lại từ các SVG đó bằng `scripts/gen-brand-assets.sh`. Riêng logo chữ trong `design/brand/` dùng hình chữ (outline) của font Be Vietnam Pro (SIL Open Font License 1.1); font không nằm trong kho mã và không được nhúng vào ứng dụng — giao diện dùng font hệ thống. Ứng dụng chỉ dùng API và tài nguyên có sẵn của hệ điều hành: Cocoa/CoreGraphics/Carbon trên macOS (kể cả SF Symbols), Win32/Direct2D/DirectWrite trên Windows (kể cả font biểu tượng Segoe Fluent Icons / Segoe MDL2 Assets nếu máy có), IBus + GTK4/libadwaita (hoặc Tkinter) trên Linux.
 * VisKey không phải bản fork và không liên kết với mã nguồn của Unikey, OpenKey, EVKey, IBus-Bamboo hay Fcitx5-Unikey.
 
 ## 2. Tính năng (đối chiếu với mã nguồn)

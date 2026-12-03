@@ -6,7 +6,7 @@
     <version>1.0.0</version>
     <author>VisKey Project</author>
     <license>MIT</license>
-    <homepage>https://github.com/viskey/viskey</homepage>
+    <homepage>https://github.com/1vision-work/VisKey</homepage>
     <textdomain>viskey</textdomain>
     <engines>
         <engine>
@@ -14,7 +14,7 @@
             <language>vi</language>
             <license>MIT</license>
             <author>VisKey Project</author>
-            <icon>input-keyboard</icon>
+            <icon>/usr/share/viskey/icons/appicon-1024.svg</icon>
             <layout>us</layout>
             <longname>VisKey (Tiếng Việt)</longname>
             <description>Bộ gõ Tiếng Việt Telex/VNI thông minh, không gạch chân, tự khôi phục từ tiếng Anh</description>
