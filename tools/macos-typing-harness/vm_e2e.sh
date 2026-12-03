@@ -101,7 +101,7 @@ sleep 20   # let the GUI session settle
 log "installing VisKey + driver in the VM"
 (cd "$(dirname "$APP")" && tar czf - "$(basename "$APP")") | \
   vmx_in 'rm -rf ~/vk && mkdir -p ~/vk && cd ~/vk && tar xzf - && sudo rm -rf /Applications/VisKey.app && sudo cp -R VisKey.app /Applications/'
-(cd "$BUILD" && tar czf - VKDrive.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html seed_history.sh) | vmx_in 'cd ~/vk && tar xzf -'
+(cd "$BUILD" && tar czf - VKDrive.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html seed_history.sh stall_loop.sh) | vmx_in 'cd ~/vk && tar xzf -'
 for a in ${COPY_APPS[@]+"${COPY_APPS[@]}"}; do
   log "copying $(basename "$a") into the VM"
   (cd "$(dirname "$a")" && tar czf - "$(basename "$a")") | \
@@ -158,7 +158,7 @@ if [ "$EXTRA" = 1 ]; then
   # without a key/click (AX focus observer), and VisKey's main thread blocked while typing.
   log "typing: AX cross-check (TextEdit, Safari), focus change (Safari), main-thread stalls (TextEdit)"
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari --delays 30 --corpus "$HERE/corpus_axcheck.tsv" --variant axcheck
-  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps safari --delays 30 --corpus "$HERE/corpus_focus.tsv" --variant focus
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps safari-focus --delays 30 --corpus "$HERE/corpus_focus.tsv" --variant focus
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30 --stall 1500 --variant stall
 fi
 

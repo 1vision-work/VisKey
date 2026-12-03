@@ -21,6 +21,10 @@ APPS = {
                            clear='{CLEAR}', prefix='', role='AXTextArea'),
     'safari': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
                          'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari', clear='{CLEAR}', prefix='', role='AXTextArea'),
+    # corpus_focus.tsv: every case moves focus to the text input, so each starts back in the textarea
+    'safari-focus': dict(setup='open -a Safari ~/vk/page.html; sleep 4; open -W ~/vk/VKDrive.app --args activate com.apple.Safari; '
+                               'open -W ~/vk/VKDrive.app --args focus AXTextArea; sleep 1', bundle='com.apple.Safari',
+                         clear='{CLEAR}', prefix='{AXFOCUS:AXTextArea}{SLEEP:300}', role='AXTextArea'),
     'safari-url': dict(setup='open -a Safari ~/vk/page.html; sleep 4', bundle='com.apple.Safari',
                        clear='{CLEAR}', prefix='{ESC}{CMD+l}', single_line=True, role='AXTextField', skip_ids={'e08'}),
     'chrome': dict(setup='open -a "Google Chrome" ~/vk/page.html --args --no-first-run --no-default-browser-check; sleep 6; open -W ~/vk/VKDrive.app --args activate com.google.Chrome; '
@@ -92,9 +96,7 @@ def run_one(args, app, cases, delay, sim):
     if args.stall:
         # Blocks VisKey's main thread for --stall ms every --stall-gap ms while the run types
         # (VisKey must run with `debugStallHook` on; vm_e2e/run_matrix set it).
-        js = ("ObjC.import('Foundation');$.NSDistributedNotificationCenter.defaultCenter."
-              f"postNotificationNameObjectUserInfoDeliverImmediately('org.viskey.debug.stall','{args.stall}',$(),true)")
-        loop = f"while true; do osascript -l JavaScript -e \"{js}\" >/dev/null; sleep {(args.stall + args.stall_gap) / 1000:.2f}; done"
+        loop = f'sh ~/vk/stall_loop.sh {args.stall} {args.stall_gap}'
         staller = subprocess.Popen(['tart', 'exec', args.vm, 'sh', '-c', loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.time()
     while True:
@@ -107,7 +109,7 @@ def run_one(args, app, cases, delay, sim):
         time.sleep(5)
     if staller:
         staller.kill()
-        vm(args, "pkill -f 'org.viskey.debug.stall' ; pkill -f 'while true; do osascript' ; true")
+        vm(args, 'pkill -f stall_loop.sh ; true')
     got = {}
     for l in out.splitlines():
         if l.startswith('{'):
