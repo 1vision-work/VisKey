@@ -201,7 +201,8 @@ static const CGFloat kVKNavStep = 38.0;
     if (self.navItems.count < 6) return;
     self.navItems[VKSettingsPageMacros].badge = VKFormatCount((NSInteger)self.model.macros.count);
     self.navItems[VKSettingsPageShortcuts].dotColor = [self.model hasHotkeyConflict] ? VKTheme.warning : nil;
-    self.navItems[VKSettingsPagePrivacy].dotColor = [self.model accessibilityTrusted] ? nil : VKTheme.warning;
+    BOOL privacyWarning = ![self.model accessibilityTrusted] || [self.model activeTextSubstitutions].count > 0;
+    self.navItems[VKSettingsPagePrivacy].dotColor = privacyWarning ? VKTheme.warning : nil;
     self.navItems[VKSettingsPageAbout].dotColor = self.model.updateNoticePending ? VKTheme.primary : nil;
 }
 

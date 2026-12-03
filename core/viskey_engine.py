@@ -196,6 +196,40 @@ class VisKeyEngine:
         self.prev_trailing = 1
         self._clear_word()
 
+    _TONE_KEYS = {"telex": ["", "s", "f", "r", "x", "j"], "vni": ["", "1", "2", "3", "4", "5"]}
+    _MAX_RESYNC_KEYS = 20  # same cap as kMaxResyncKeys in viskey_engine.hpp
+
+    def _replay_word(self, keys: List[str]) -> None:
+        """Replays `keys` from an empty word (prev_word is untouched)."""
+        self._clear_word()
+        for k in keys:
+            self._process_char_internal(k)
+
+    def _resync_after_backspace(self, raw_before: List[str], target: str) -> None:
+        """After Backspace: find the longest prefix of the previous raw keys (optionally followed by
+        the current tone key) whose fresh typing displays `target`, and adopt that word state, so the
+        next keys behave exactly as if the remaining text had been typed from scratch
+        (ddepj <BS><BS> -> raw "dd"). Keeps the current state if none matches."""
+        if len(raw_before) > self._MAX_RESYNC_KEYS:
+            # Long URLs / tokens keep the plain one-key pop: the resync is O(n^2) per Backspace.
+            self.has_backspaced = True
+            return
+        saved = (list(self.raw_keys), list(self.chars), self.tone, self.disabled_for_word, self.last_modifier_key)
+        tone_key = ""
+        if 0 < self.tone < 6:
+            tone_key = self._TONE_KEYS["vni" if self.config.input_method == "vni" else "telex"][self.tone]
+        for p in range(len(raw_before) - 1, -1, -1):
+            prefix = raw_before[:p]
+            for keys in ([prefix, prefix + [tone_key]] if tone_key else [prefix]):
+                if not keys:
+                    continue
+                self._replay_word(keys)
+                if self.get_displayed_word() == target:
+                    self.has_backspaced = True
+                    return
+        self.raw_keys, self.chars, self.tone, self.disabled_for_word, self.last_modifier_key = saved
+        self.has_backspaced = True
+
     def _restore_prev_word(self) -> None:
         prev = self.prev_word
         self.prev_word = None
@@ -422,18 +456,27 @@ class VisKeyEngine:
             return KeyProcessResult(False, 0, "", "", "")
 
         if self.disabled_for_word:
+            # A word restored to its raw keys (English: "Code") shows exactly raw_keys; one
+            # escaped with a doubled key ("aaa" -> "aa", "pass" -> "pas") does not, and stays literal.
+            restored_raw = self.raw_keys == self.chars
+            raw_before = list(self.raw_keys)
             if self.raw_keys:
                 self.raw_keys.pop()
             self.chars.pop()
             new_display = "".join(self.chars)
             if not self.chars:
                 self._clear_word()
-            return KeyProcessResult(False, 0, "", new_display, new_display)
+            elif restored_raw:
+                # Deleting into a restored word ("Code" -> "Co") makes it editable Vietnamese
+                # again when that is what typing the remaining keys from scratch gives (Có).
+                self._resync_after_backspace(raw_before, new_display)
+            return KeyProcessResult(False, 0, "", new_display, "".join(self.raw_keys))
 
         # In Vietnamese mode, remove the last character from `self.chars`
         initial, vowel, final, vowel_indices = self._split_syllable()
         target_idx = self._find_tone_target_index(initial, vowel, final, vowel_indices)
         removed_idx = len(self.chars) - 1
+        raw_before = list(self.raw_keys)
         self.chars.pop()
         if self.raw_keys:
             self.raw_keys.pop()
@@ -447,8 +490,12 @@ class VisKeyEngine:
         if len(new_vowel_indices) == 0 or removed_idx == target_idx:
             self.tone = 0
 
+        # One displayed character can come from several keys (đ = dd, ê = ee, a tone key), so
+        # popping a single raw key leaves raw_keys out of step with the screen. Rebuild the word
+        # state from the raw keys that type exactly what is left on screen.
+        self._resync_after_backspace(raw_before, self.get_displayed_word())
+
         new_display = self.get_displayed_word()
-        # Synchronize raw_keys with current simplified state
         if len(old_display) == len(new_display) + 1 and old_display[:-1] == new_display:
             return KeyProcessResult(False, 0, "", new_display, "".join(self.raw_keys))
 
@@ -594,7 +641,12 @@ class VisKeyEngine:
                         i1, i2 = vowel_indices[pos], vowel_indices[pos + 1]
                         v1, v2 = self.chars[i1].lower(), self.chars[i2].lower()
                         if v1 in ("u", "ư") and v2 in ("o", "ô", "ơ"):
-                            self.chars[i1] = "Ư" if self.chars[i1].isupper() else "ư"
+                            # Open 'uo' + w after a consonant is 'uơ' (thuở, huơ, khuở); a final
+                            # consonant or semivowel typed later still turns it into 'ươ' (step 6
+                            # below). A bare 'uow' stays 'ươ', like UniKey.
+                            open_uo = v1 == "u" and initial != "" and final == "" and i2 == len(self.chars) - 1
+                            if not open_uo:
+                                self.chars[i1] = "Ư" if self.chars[i1].isupper() else "ư"
                             self.chars[i2] = "Ơ" if self.chars[i2].isupper() else "ơ"
                             self.last_modifier_key = ch_lower
                             return True

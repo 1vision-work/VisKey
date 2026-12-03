@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 tests/gen_typing_regression.py --check
           python3 tests/test_typing_regression.py
+          python3 tests/test_engine_properties.py
 
       - name: Design tokens check
         run: python3 tests/test_design_tokens.py
@@ -47,6 +48,8 @@ jobs:
           /tmp/test_cpp_engine
           g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_typing_regression.cpp -o /tmp/test_typing_regression
           /tmp/test_typing_regression
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_engine_properties.cpp -o /tmp/test_engine_properties
+          /tmp/test_engine_properties
 
       - name: CLI smoke test
         run: echo q | ./build/viskey_cli >/dev/null
@@ -148,11 +151,14 @@ jobs:
         run: |
           clang++ -std=c++17 -O2 -Wall -Wextra tests/test_cpp_engine.cpp -o /tmp/test_cpp_engine
           /tmp/test_cpp_engine
+          clang++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_engine_properties.cpp -o /tmp/test_engine_properties
+          /tmp/test_engine_properties
 
       - name: Python engine tests
         run: |
           python3 tests/test_python_engine.py
           python3 tests/test_typing_regression.py
+          python3 tests/test_engine_properties.py
 
       - name: CMake build (VisKey.app) + ctest
         run: |

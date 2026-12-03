@@ -1,0 +1,148 @@
+# id	keys	expected	tag   (keys use vkdrive token syntax; \n in expected = newline)
+s01	Tooi ddi hojc 	Tôi đi học 	sentence
+s02	Chungs tooi laf nguwowif Vieetj Nam 	Chúng tôi là người Việt Nam 	sentence
+s03	Hoom nay trowif ddepj quas 	Hôm nay trời đẹp quá 	sentence
+s04	Mootj nguwowif khoong bieets gif 	Một người không biết gì 	sentence
+s05	Xin chaof cacs banj 	Xin chào các bạn 	sentence
+s06	Camr own raats nhieeuf 	Cảm ơn rất nhiều 	sentence
+s07	Thuwowng nhau laf phair bieets nhuwowngf nhau 	Thương nhau là phải biết nhường nhau 	sentence
+s08	Truwowngf ddaij hojc Bachs khoa Haf Nooij 	Trường đại học Bách khoa Hà Nội 	sentence
+s09	Thanhf phoos Hoof Chis Minh 	Thành phố Hồ Chí Minh 	sentence
+s10	Quyeenr sachs nayf raats hay 	Quyển sách này rất hay 	sentence
+s11	Gias car thij truwowngf 	Giá cả thị trường 	sentence
+s12	Ddaay laf mootj caau hoir 	Đây là một câu hỏi 	sentence
+s13	Banj cos khoer khoong? 	Bạn có khỏe không? 	sentence
+s14	Tooi teen laf Nam, nawm nay 25 tuooir. 	Tôi tên là Nam, năm nay 25 tuổi. 	sentence
+s15	Nghieen cuwus khoa hojc 	Nghiên cứu khoa học 	sentence
+s16	Chuyeenj gif xayr ra? 	Chuyện gì xảy ra? 	sentence
+s17	DDaij hooij ddaij bieeur 	Đại hội đại biểu 	sentence
+s18	Ddoongf ys vowis ys kieens cuar banj 	Đồng ý với ý kiến của bạn 	sentence
+s19	Mooix ngayf tooi ddeeuf uoongs nuwowcs 	Mỗi ngày tôi đều uống nước 	sentence
+s20	Thuwcj hieenj kees hoachj ddungs thowif hanj 	Thực hiện kế hoạch đúng thời hạn 	sentence
+s21	Bowir vif nhuwngx ddieeuf ddos 	Bởi vì những điều đó 	sentence
+s22	Tuwowng lai cuar ddaats nuwowcs 	Tương lai của đất nước 	sentence
+s23	Muaf xuaan ddeens rooif 	Mùa xuân đến rồi 	sentence
+s24	Khuyeens khichs moij nguwowif hojc taapj 	Khuyến khích mọi người học tập 	sentence
+s25	Hoangf hoon treen bieenr 	Hoàng hôn trên biển 	sentence
+s26	Em bes ngoan ngoanx 	Em bé ngoan ngoãn 	sentence
+s27	Thuees thu nhaapj cas nhaan 	Thuế thu nhập cá nhân 	sentence
+s28	Quyx ddaauf tuw maoj hieemr 	Quỹ đầu tư mạo hiểm 	sentence
+s29	Giuwax truwa vaf chieeuf 	Giữa trưa và chiều 	sentence
+s30	Anh aays nois raats nhanh 	Anh ấy nói rất nhanh 	sentence
+s31	Ruwowuj vaf bia khoong toots cho suwcs khoer 	Rượu và bia không tốt cho sức khỏe 	sentence
+s32	Con huwowu chayj trong ruwngf 	Con hươu chạy trong rừng 	sentence
+s33	Yeeu thuwowng vaf chia ser 	Yêu thương và chia sẻ 	sentence
+s34	Phuwowng phaps xaay duwngj 	Phương pháp xây dựng 	sentence
+s35	Tuwf ddieenr Tieengs Anh 	Từ điển Tiếng Anh 	sentence
+s36	Ddi ngur sowms ddi 	Đi ngủ sớm đi 	sentence
+s37	Nguyeenx Vawn An sinh ngayf 2/9/1990 	Nguyễn Văn An sinh ngày 2/9/1990 	sentence
+s38	Ddieenj thoaij: 0912-345-678 	Điện thoại: 0912-345-678 	punct
+s39	Gias: 100.000 ddoongf (VAT 10%) 	Giá: 100.000 đồng (VAT 10%) 	punct
+s40	"Xin chaof!" - anh aays nois. 	"Xin chào!" - anh ấy nói. 	punct
+s41	Hoaf binhf, ddoocj laapj, tuwj do. 	Hòa bình, độc lập, tự do. 	punct
+s42	Ddaf Nawngx, Huees, Hooij An 	Đà Nẵng, Huế, Hội An 	sentence
+s43	Gia ddinhf tooi cos boons nguwowif 	Gia đình tôi có bốn người 	sentence
+s44	Quoocs gia vaf daan toocj 	Quốc gia và dân tộc 	sentence
+s45	Quaf tawngj sinh nhaatj 	Quà tặng sinh nhật 	sentence
+s46	Ngoaif trowif ddang muwa 	Ngoài trời đang mưa 	sentence
+s47	Chieecs xe ddapj cux 	Chiếc xe đạp cũ 	sentence
+s48	Toi khong biet 	Toi khong biet 	plain
+s49	Cos lex tooi sex ddeens muoonj 	Có lẽ tôi sẽ đến muộn 	sentence
+s50	Khoong cos gif quys hown ddoocj laapj tuwj do 	Không có gì quý hơn độc lập tự do 	sentence
+r01	thuwowngr 	thưởng 	rhyme
+r02	dduwowcj 	được 	rhyme
+r03	nguoiwf 	người 	rhyme
+r04	truongwf 	trường 	rhyme
+r05	dduocwj 	được 	rhyme
+r06	thuowr 	thuở 	rhyme
+r07	huow 	huơ 	rhyme
+r08	khuowr 	khuở 	rhyme
+r09	hoas 	hóa 	rhyme
+r10	khoer 	khỏe 	rhyme
+r11	thuyr 	thủy 	rhyme
+r12	toans 	toán 	rhyme
+r13	khuyeenr 	khuyển 	rhyme
+r14	tuyeetj 	tuyệt 	rhyme
+r15	oanhf 	oành 	rhyme
+r16	hueej 	huệ 	rhyme
+r17	quas 	quá 	rhyme
+r18	gias 	giá 	rhyme
+r19	gif 	gì 	rhyme
+r20	gieets 	giết 	rhyme
+r21	quyx 	quỹ 	rhyme
+r22	quoocs 	quốc 	rhyme
+r23	khuyur 	khuỷu 	rhyme
+r24	nghieeng 	nghiêng 	rhyme
+r25	ngoeof 	ngoèo 	rhyme
+r26	uoongs 	uống 	rhyme
+r27	ruwowuj 	rượu 	rhyme
+r28	thuoocs 	thuốc 	rhyme
+r29	luaatj 	luật 	rhyme
+r30	xuaan 	xuân 	rhyme
+t01	vietje 	việt 	tone
+t02	tieensf 	tiền 	tone
+t03	chaofs 	cháo 	tone
+t04	chaofz 	chao 	tone
+t05	chaoff 	chaof 	tone
+t06	tooij 	tội 	tone
+t07	hojc 	học 	tone
+t08	ddangf 	đàng 	tone
+t09	w 	ư 	tone
+t10	ww 	w 	tone
+t11	Tuw 	Tư 	tone
+t12	baof 	bào 	tone
+t13	quaanf 	quần 	tone
+t14	ddeems 	đếm 	tone
+t15	muoons 	muốn 	tone
+t16	mieengj 	miệng 	tone
+t17	hoaf 	hòa 	tone
+t18	thoaij 	thoại 	tone
+t19	tuaans 	tuấn 	tone
+t20	khuyaj 	khuỵa 	tone
+c01	VIEETJ NAM 	VIỆT NAM 	caps
+c02	HAF NOOIJ 	HÀ NỘI 	caps
+c03	DDAATS NUWOWCS 	ĐẤT NƯỚC 	caps
+c04	DDi 	Đi 	caps
+c05	Ddi 	Đi 	caps
+c06	TIEENGS Vieetj 	TIẾNG Việt 	caps
+c07	NGUWOWIF 	NGƯỜI 	caps
+c08	Quyeets ddinhj 	Quyết định 	caps
+c09	{SHIFTDOWN}DD{SHIFTUP}i hojc 	Đi học 	caps
+c10	THUWOWNG 	THƯƠNG 	caps
+m01	Tooi dungf email vaf Google Chrome 	Tôi dùng email và Google Chrome 	mixed
+m02	Mowr file README.md 	Mở file README.md 	mixed
+m03	Laptop cuar tooi 	Laptop của tôi 	mixed
+m04	Server bij looix 	Server bị lỗi 	mixed
+m05	Code review xong chuaw 	Code review xong chưa 	mixed
+m06	Windows update 	Windows update 	eng
+m07	the quick brown fox jumps over the lazy dog 	the quick brown fox jumps over the lazy dog 	eng
+m08	mixx taxx maxx sexx buss 	mix tax max sex bus 	eng
+m09	access process class pass 	access process class pass 	eng
+m10	text next test fix boxx 	text next test fix box 	eng
+m11	user support issue status focus 	user support issue status focus 	eng
+m12	https://github.com/viskey 	https://github.com/viskey 	eng
+m13	git commit -m "fix bug" 	git commit -m "fix bug" 	eng
+m14	Hojp lucs 3pm vowis team 	Họp lúc 3pm với team 	mixed
+m15	Gui file PDF qua Zalo 	Gui file PDF qua Zalo 	mixed
+e01	Vieetj{BS}t	Việt	edit
+e02	chaof{BS}o	chào	edit
+e03	tieengs Vieetj {BS}	tiếng Việt	edit
+e04	Vieetj {BS}s	Viết	edit
+e05	hoang {BS}f 	hoàng 	edit
+e06	xin chaof{BSREP:3}	xin 	edit
+e07	tooi{LEFT}{RIGHT}s	tôis	edit
+e08	xin {CLICK}chaof	xin chào	edit
+e09	Vieetj{ENTER}Nam	Việt\nNam	edit
+e10	ddi{BS}{BS}{BS}ddi	đi	edit
+e11	nguwowif{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}tooi	tôi	edit
+e13	hoc{SLEEP:600}j	học	edit
+e14	ddepj{BS}{BS}p	ddp	edit
+e15	tieengs vieet{BS}{BS}{BS}eetj	tiếng vệt	edit
+e16	banj{BS}{BS}p	bp	edit
+e17	Code{BS}{BS}s	Có	edit
+e18	Vieetj{BS}c	Việc	edit
+k01	ko 	không 	macro
+k02	vn.	Việt Nam.	macro
+k03	Ko 	Không 	macro
+k04	chxh 	Cộng hòa xã hội chủ nghĩa Việt Nam 	macro
+k05	ntn?	như thế nào?	macro

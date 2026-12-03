@@ -415,6 +415,7 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
     self.demoAccessibilityTrusted = @NO;
     self.demoSystemCtrlSpace = @YES;
     self.demoSecureInput = @NO;
+    self.demoTextSubstitutions = @[];
     self.demoRunningFrontmost = @YES;
 
     // Fixed demo stamp (19/10/2026 08:30 local time) and result; nothing is fetched in demo mode.
@@ -679,6 +680,31 @@ static BOOL VKBool(NSUserDefaults *defs, NSString *key, BOOL fallback) {
 - (BOOL)secureInputActive {
     if (self.demoSecureInput) return self.demoSecureInput.boolValue;
     return IsSecureEventInputEnabled() ? YES : NO;
+}
+
+/// A boolean in NSGlobalDomain, or nil when the key was never written (the macOS default applies).
+static NSNumber *VKGlobalPref(CFStringRef key) {
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue(key, kCFPreferencesAnyApplication));
+    return [v respondsToSelector:@selector(boolValue)] ? @([v boolValue]) : nil;
+}
+
+- (NSArray<NSString *> *)activeTextSubstitutions {
+    if (self.demoTextSubstitutions) return self.demoTextSubstitutions;
+    // Only the features that actually rewrite Vietnamese words (System Settings → Keyboard →
+    // Text Input → Edit). Auto-capitalisation and ". " on double space also hit English text and
+    // are left alone.
+    NSMutableArray<NSString *> *on = [NSMutableArray array];
+    // "Correct spelling automatically" writes the Cocoa key (and usually the WebKit one too). The
+    // WebKit key only counts when it is the only one written; both missing = macOS default (on).
+    NSNumber *spelling = VKGlobalPref(CFSTR("NSAutomaticSpellingCorrectionEnabled"));
+    if (!spelling) spelling = VKGlobalPref(CFSTR("WebAutomaticSpellingCorrectionEnabled"));
+    if (!spelling || spelling.boolValue) [on addObject:@"Tự sửa chính tả"];
+    // "Show inline predictive text" (macOS 14+, on by default) inserts suggestions ahead of the caret.
+    if (@available(macOS 14.0, *)) {
+        NSNumber *inlinePrediction = VKGlobalPref(CFSTR("NSAutomaticInlinePredictionEnabled"));
+        if (!inlinePrediction || inlinePrediction.boolValue) [on addObject:@"Gợi ý văn bản dự đoán"];
+    }
+    return on;
 }
 
 - (BOOL)isRunningFrontmost:(NSString *)bundleId {

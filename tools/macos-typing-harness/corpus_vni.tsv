@@ -1,0 +1,31 @@
+# id	keys	expected	tag   (VNI)
+v01	To6i d9i ho5c 	Tôi đi học 	sentence
+v02	Chu1ng to6i la2 ngu7o72i Vie65t Nam 	Chúng tôi là người Việt Nam 	sentence
+v03	Ho6m nay tro72i d9e5p qua1 	Hôm nay trời đẹp quá 	sentence
+v04	Xin cha2o ca1c ba5n 	Xin chào các bạn 	sentence
+v05	Ca3m o7n ra61t nhie62u 	Cảm ơn rất nhiều 	sentence
+v06	Tru7o72ng d9a5i ho5c Ba1ch khoa Ha2 No65i 	Trường đại học Bách khoa Hà Nội 	sentence
+v07	Tha2nh pho61 Ho62 Chi1 Minh 	Thành phố Hồ Chí Minh 	sentence
+v08	Quye63n sa1ch na2y ra61t hay 	Quyển sách này rất hay 	sentence
+v09	Ba5n co1 kho3e kho6ng? 	Bạn có khỏe không? 	sentence
+v10	Nguye64n Va8n An sinh nga2y 2/9/1990 	Nguyễn Văn An sinh ngày 2/9/1990 	sentence
+v11	Gia1: 100.000 d9o62ng 	Giá: 100.000 đồng 	punct
+v12	D9a2 Na84ng, Hue61, Ho65i An 	Đà Nẵng, Huế, Hội An 	sentence
+v13	thu7o73ng 	thưởng 	rhyme
+v14	d9u7o75c 	được 	rhyme
+v15	ngu7o2i7 	người 	rhyme
+v16	hoa1 	hóa 	rhyme
+v17	khuye63n 	khuyển 	rhyme
+v18	quo61c 	quốc 	rhyme
+v19	ru7o75u 	rượu 	rhyme
+v20	thuo73 	thuở 	rhyme
+v21	VIE65T NAM 	VIỆT NAM 	caps
+v22	D9I 	ĐI 	caps
+v23	Windows 11 update 	Windows 11 update 	eng
+v24	Phong 101 	Phong 101 	mixed
+v25	ca2o1 	cáo 	tone
+v26	ca20 	ca 	tone
+v27	ca11 	ca1 	tone
+ve1	Vie65t{BS}t	Việt	edit
+ve2	Vie65t {BS}1	Viết	edit
+ve3	ko 	không 	macro

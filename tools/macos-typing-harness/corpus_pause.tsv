@@ -1,0 +1,11 @@
+# Pauses of 300-500 ms inside words (the AX cross-check runs on every such replacement): must never
+# reset a word that is on screen as the engine believes. Run in TextEdit, Safari textarea,
+# contenteditable and a hidden-input editor.
+pz01	vieet{SLEEP:400}j	việt	pause
+pz02	tooi{SLEEP:400}s	tối	pause
+pz03	nguwowi{SLEEP:400}f dd{SLEEP:400}i	người đi	pause
+pz04	Tieengs{SLEEP:300} Vieet{SLEEP:300}j	Tiếng Việt	pause
+pz05	hoc{SLEEP:500}j sinh	học sinh	pause
+pz06	ddu{SLEEP:300}w{SLEEP:300}o{SLEEP:300}w{SLEEP:300}c{SLEEP:300}j	được	pause
+pz07	tooi {SLEEP:400}{BS}{SLEEP:400}s	tối	pause
+pz08	quaan{SLEEP:400}f ao{SLEEP:400}s	quần áo	pause
