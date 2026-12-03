@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Builds every brand raster (and the derived SVGs) from design/icons/*.svg. Run from anywhere:
 #
 #   scripts/gen-brand-assets.sh            # regenerate everything
@@ -16,7 +18,7 @@
 # Tools: rsvg-convert (brew install librsvg; installed automatically when brew exists), python3; on macOS
 # iconutil (Xcode Command Line Tools) for the .icns. The lockups need Be Vietnam Pro SemiBold, downloaded
 # once (pinned commit + SHA-256) into ~/.cache/viskey-brand together with a private venv for fontTools and
-# uharfbuzz. The font itself is not committed and not shipped in the apps. MIT License, 1VISION.
+# uharfbuzz. The font itself is not committed and not shipped in the apps.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

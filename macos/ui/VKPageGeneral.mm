@@ -1,4 +1,6 @@
-// VKPageGeneral.mm — "Chung" page (design 01). MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKPageGeneral.mm — "Chung" page (design 01).
 
 #import "VKPages.h"
 

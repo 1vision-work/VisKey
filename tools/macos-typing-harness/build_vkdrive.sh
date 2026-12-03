@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Builds VKDrive.app (the in-VM typing driver) as an app bundle so it is its own TCC
 # "responsible process" when started with `open` (a bare CLI launched over tart exec/ssh
 # inherits the agent's TCC identity).

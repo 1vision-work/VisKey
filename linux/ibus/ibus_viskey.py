@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
 VisKey Linux IBus Engine
 Supports two seamless commit strategies to solve the classic Linux "Preedit Underline" bug:
@@ -381,7 +383,7 @@ def main():
             "org.freedesktop.IBus.VisKey",
             "VisKey Vietnamese Input Method",
             VERSION,
-            "MIT",
+            "BSD-3-Clause",
             "VisKey Project",
             "https://github.com/1vision-work/VisKey",
             "/usr/libexec/ibus-engine-viskey --ibus",
@@ -392,7 +394,7 @@ def main():
             "VisKey (Tiếng Việt)",
             "Bộ gõ Tiếng Việt thông minh không gạch chân cho Linux",
             "vi",
-            "MIT",
+            "BSD-3-Clause",
             "VisKey Project",
             "input-keyboard",
             "us",

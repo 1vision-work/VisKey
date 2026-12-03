@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Checks design/tokens.json: valid JSON, colors are #RRGGBB, the UI v2 "layout" section is complete, and the
 # platform themes (macOS VKUIKit.mm, Windows gfx.cpp, Linux viskey_settings.py BRAND) use the token colors.
 # Standard library only. Run: python3 tests/test_design_tokens.py  (exit code 1 on failure)
-# MIT License, 1VISION.
 
 import ast
 import json

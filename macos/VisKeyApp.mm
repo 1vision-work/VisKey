@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKeyApp.mm
 // Complete Native macOS Vietnamese Input Method Application
 // Features:

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
 VisKey Core Engine (Telex & VNI Vietnamese Input Method Engine)
 Addresses the core issues of existing Vietnamese IMEs on macOS and Linux:

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Grants Accessibility / Input Monitoring / PostEvent to VisKey and the test driver inside a
 # throw-away test VM. Requires SIP disabled (true for the adk-base Tart image) and sudo.
 # tccd checks the stored code requirement (csreq), so it is derived from each binary's signature.

@@ -1,7 +1,7 @@
 # VisKey Privacy Policy
 
 VisKey is a Vietnamese input method (Telex/VNI) for Windows, macOS and Linux, published by 1VISION
-under the MIT License. This document describes exactly what VisKey sends over the network. It is
+under the BSD 3-Clause License. This document describes exactly what VisKey sends over the network. It is
 based on the source code in this repository: if the code and this document ever disagree, that
 is a bug, so please [open an issue](https://github.com/1vision-work/VisKey/issues).
 

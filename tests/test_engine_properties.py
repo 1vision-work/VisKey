@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Property test for Backspace inside a word (Python engine), twin of test_engine_properties.cpp:
 type a word, delete back to a prefix of what is on screen, then type something else — the result
 must equal typing that prefix's keys + the new keys from scratch.

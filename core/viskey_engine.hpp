@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 #ifndef VISKEY_ENGINE_HPP
 #define VISKEY_ENGINE_HPP
 

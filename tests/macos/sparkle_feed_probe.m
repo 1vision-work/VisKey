@@ -1,4 +1,6 @@
-// sparkle_feed_probe.m — tiny host app for tests/test_sparkle_feed.sh. MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// sparkle_feed_probe.m — tiny host app for tests/test_sparkle_feed.sh.
 // Runs one Sparkle "probe" check (no UI, nothing downloaded) against the SUFeedURL in its own
 // Info.plist and prints one line: FOUND <shortVersion> <build> | NOTFOUND | ABORT <code> <reason>.
 #import <Cocoa/Cocoa.h>

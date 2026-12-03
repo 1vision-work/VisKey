@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +25,7 @@ mkdir -p "$DEB_STAGE/usr/libexec"
 mkdir -p "$DEB_STAGE/usr/bin"
 mkdir -p "$DEB_STAGE/usr/share/ibus/component"
 mkdir -p "$DEB_STAGE/usr/share/applications"
+mkdir -p "$DEB_STAGE/usr/share/doc/${PKG_NAME}"
 
 # Settings UI: "gir1.2-adw-1 | python3-tk". apt satisfies an alternative with its first entry,
 # so every distro that ships libadwaita (Ubuntu 22.04+, Debian 12+; gir1.2-adw-1 itself pulls
@@ -81,6 +84,35 @@ for png in "$ROOT_DIR"/linux/ibus/icons/hicolor/*x*/apps/org.viskey.Settings.png
     install -D -m 0644 "$png" "$DEB_STAGE/usr/share/icons/hicolor/$size_dir/apps/org.viskey.Settings.png"
 done
 
+# Licence (BSD-3-Clause clause 2: binary redistributions reproduce the notice). Debian
+# machine-readable copyright file (https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/)
+# plus the LICENSE file itself.
+cat > "$DEB_STAGE/usr/share/doc/${PKG_NAME}/copyright" <<'EOF'
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: VisKey
+Upstream-Contact: https://github.com/1vision-work/VisKey/issues
+Source: https://github.com/1vision-work/VisKey
+Comment: "VisKey" and the VisKey logo are trademarks of Ngô Tiến Đạt / 1VISION (see
+ TRADEMARKS.md in the source repository). Releases up to and including v1.1.0-beta.5 were
+ published under the MIT License.
+
+Files: *
+Copyright: 2026, Ngô Tiến Đạt (1VISION)
+License: BSD-3-Clause
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+ .
+ 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+EOF
+cp "$ROOT_DIR/LICENSE" "$DEB_STAGE/usr/share/doc/${PKG_NAME}/LICENSE"
+
 cat > "$DEB_STAGE/usr/libexec/ibus-engine-viskey" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/share/viskey/ibus/ibus_viskey.py "$@"
@@ -114,7 +146,9 @@ chmod 0644 "$DEB_STAGE/DEBIAN/control" \
            "$DEB_STAGE/usr/share/viskey/ibus/viskey_version.py" \
            "$DEB_STAGE/usr/share/viskey/icons/appicon-1024.svg" \
            "$DEB_STAGE/usr/share/icons/hicolor/scalable/apps/org.viskey.Settings.svg" \
-           "$DEB_STAGE/usr/share/applications/viskey-settings.desktop"
+           "$DEB_STAGE/usr/share/applications/viskey-settings.desktop" \
+           "$DEB_STAGE/usr/share/doc/${PKG_NAME}/copyright" \
+           "$DEB_STAGE/usr/share/doc/${PKG_NAME}/LICENSE"
 find "$DEB_STAGE/usr/share/viskey/icons/hicolor" -type f -exec chmod 0644 {} +
 
 dpkg-deb --build --root-owner-group "$DEB_STAGE" "/tmp/${PKG_NAME}_${PKG_VER}_all.deb"

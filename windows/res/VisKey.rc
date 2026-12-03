@@ -1,6 +1,8 @@
-// VisKey for Windows - resources (MIT License, 1VISION).
+// VisKey for Windows - resources.
 // The version defines are passed in by CMake (see the root CMakeLists.txt).
 #pragma code_page(65001)
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 
 #include <winresrc.h>
 #include "resource.h"
@@ -44,7 +46,7 @@ BEGIN
             VALUE "FileDescription",  "VisKey - Vietnamese input method (Telex/VNI)"
             VALUE "FileVersion",      VISKEY_VERSION_STR
             VALUE "InternalName",     "VisKey"
-            VALUE "LegalCopyright",   "Copyright (c) 2026 VisKey Project (1VISION). MIT License."
+            VALUE "LegalCopyright",   "Copyright (c) 2026, Ngô Tiến Đạt (1VISION). BSD-3-Clause."
             VALUE "OriginalFilename", "VisKey.exe"
             VALUE "ProductName",      "VisKey"
             VALUE "ProductVersion",   VISKEY_VERSION_STR

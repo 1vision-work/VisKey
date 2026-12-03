@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Helpers for scripts/gen-brand-assets.sh: derives SVGs from design/icons/*.svg and packs Windows .ico files.
 # Standard library only, except `lockup`, which needs fontTools + uharfbuzz (the shell script installs them
-# into a private venv). MIT License, 1VISION.
+# into a private venv).
 #
 #   brand_assets.py squircle SRC.svg OUT.svg     app icon body rect -> macOS superellipse (issue #5)
 #   brand_assets.py recolor SRC.svg OUT.svg HEX  menu bar template glyph -> solid colour (Windows tray)

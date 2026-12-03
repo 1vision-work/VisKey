@@ -1,6 +1,7 @@
 # Third-party notices
 
-VisKey's own code is covered by [LICENSE](LICENSE). The components below are not part of this
+VisKey's own code is covered by [LICENSE](LICENSE) (BSD-3-Clause, Copyright (c) 2026, Ngô Tiến Đạt
+(1VISION)). The components below are not part of this
 repository; they are fetched at build time and shipped inside the released apps. This file is
 copied into the macOS app as `VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.md`.
 
@@ -9,6 +10,20 @@ copied into the macOS app as `VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.
 | [Sparkle](https://sparkle-project.org) (`Sparkle.framework`) | 2.10.1 (`scripts/fetch_sparkle.sh`) | macOS app: in-app updates | MIT. Its "External licenses" section covers bsdiff/bspatch (BSD-2-Clause, Colin Percival), sais-lite (MIT, Yuta Mori), Ed25519 (zlib, Orson Peters) and `SUSignatureVerifier.m` (BSD-2-Clause, Mark Hamlin); full text below |
 
 The Windows and Linux builds include no third-party components.
+
+## Be Vietnam Pro (glyph outlines in the brand lockups)
+
+Not shipped in any app; listed for completeness. The "VisKey" wordmark in
+`design/brand/lockup-*.svg` is made of glyph outlines of Be Vietnam Pro SemiBold, converted to
+paths by `scripts/gen-brand-assets.sh`. The font file itself is downloaded at build time from
+[google/fonts](https://github.com/google/fonts/tree/main/ofl/bevietnampro) at a pinned commit
+(SHA-256 checked) and is not committed.
+
+* Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro).
+* Licence: SIL Open Font License, Version 1.1 —
+  <https://openfontlicense.org/open-font-license-official-text/>. The OFL permits using the font to
+  create artwork such as logos; the artwork is not itself subject to the OFL. The lockups are also
+  VisKey trademarks (see [TRADEMARKS.md](TRADEMARKS.md)).
 
 ## Sparkle
 

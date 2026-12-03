@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKPages.h — content pages of the VisKey settings window ("Bảng điều khiển").
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 #import "VKUIKit.h"

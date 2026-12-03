@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
 GUI-free logic shared by the VisKey Linux settings app (GTK4/libadwaita and Tk fallback)
 and the IBus engine adapter.

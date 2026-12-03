@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Summarises results/*.jsonl: per app/speed error rates and failure classes, and (--check) turns
 them into a pass/fail verdict for CI.
 

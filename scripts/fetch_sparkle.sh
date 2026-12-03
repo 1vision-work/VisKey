@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Fetches the pinned Sparkle 2 release (auto-update framework for the macOS app) into .deps/ and
 # prints the folder that holds Sparkle.framework and bin/ (sign_update, generate_keys).
 #

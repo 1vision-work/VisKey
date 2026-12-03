@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // Unit tests for windows/ui/update_policy.h (pure logic, builds on any host):
 //   g++ -std=c++17 -Wall -Wextra windows/tests/test_update_policy.cpp -o test_update_policy
-// MIT License, 1VISION.
 #include "../ui/update_policy.h"
 
 #include <cstdio>

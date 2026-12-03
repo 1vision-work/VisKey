@@ -1,4 +1,6 @@
-// VisKey for Windows - painters for the settings pages and the tray flyout (MIT License, 1VISION).
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - painters for the settings pages and the tray flyout.
 // The same code renders the live windows and the --ui-snapshot PNGs.
 #include "views.h"
 
@@ -19,7 +21,7 @@ const wchar_t* kPageKeywords[kPageCount] = {
     L"Theo ứng dụng Khi mở ứng dụng mới Nhớ lần cuối Luôn VI Luôn EN Thêm ứng dụng Khôi phục danh sách mặc định",
     L"Phím tắt Bật / tắt Tiếng Việt Phím tắt chính Phím tắt phụ Đổi Telex VNI Mở Bảng điều khiển hotkey",
     L"Cập nhật Kiểm tra cập nhật Tự động kiểm tra cập nhật Lần kiểm tra cuối phiên bản tải về",
-    L"Giới thiệu Mã nguồn Báo lỗi Bản phát hành Giấy phép MIT Sao chép thông tin hệ thống Khôi phục toàn bộ cài đặt",
+    L"Giới thiệu Mã nguồn Báo lỗi Bản phát hành Giấy phép BSD-3-Clause Sao chép thông tin hệ thống Khôi phục toàn bộ cài đặt",
 };
 
 struct Ctx {
@@ -672,7 +674,9 @@ float PageAbout(Ctx& c, float y) {
     c.g.Text(L"VisKey", R(c.x0, y, c.x1, y + 40.f), TS(28.f, Weight::Bold, Face::Display), c.t.text, HAlign::Center);
     y += 42.f;
     c.g.Text(L"Bộ gõ tiếng Việt cho macOS, Linux & Windows · 1VISION", R(c.x0, y, c.x1, y + 22.f), TS(14.f), c.t.text2, HAlign::Center);
-    y += 32.f;
+    y += 24.f;
+    c.g.Text(L"Copyright (c) 2026, Ngô Tiến Đạt (1VISION) · BSD-3-Clause", R(c.x0, y, c.x1, y + 20.f), TS(12.5f), c.t.text2, HAlign::Center);
+    y += 30.f;
     {
         std::wstring ver = AppVersion();
         float vw = c.g.TextWidth(ver, TS(13.f, Weight::Semibold)) + 26.f;
@@ -709,21 +713,21 @@ float PageAbout(Ctx& c, float y) {
     const float rowH = 46.f;
     {
         RectF card = RW(lx, y, colW, rowH * 4);
-        c.ui.Card(card, false, c.Match(L"Mã nguồn Báo lỗi Bản phát hành Giấy phép MIT"));
+        c.ui.Card(card, false, c.Match(L"Mã nguồn Báo lỗi Bản phát hành Giấy phép BSD-3-Clause"));
         struct LinkDef {
             Icon icon;
             const wchar_t* text;
             const wchar_t* right;
         };
         const LinkDef links[] = {{Icon::Code, L"Mã nguồn", nullptr}, {Icon::Bug, L"Báo lỗi", nullptr}, {Icon::Download, L"Bản phát hành & thay đổi", nullptr},
-                           {Icon::Document, L"Giấy phép", L"MIT"}};
+                           {Icon::Document, L"Giấy phép", L"BSD-3-Clause"}};
         for (int i = 0; i < 4; ++i) {
             RectF r = RW(lx, y + rowH * (float)i, colW, rowH);
             int id = kIdLinkBase + i;
             if (c.ui.Hot(id)) c.g.FillRound(Inset(r, 2.f, 2.f), 6.f, c.t.navHover);
             c.g.DrawIcon(links[i].icon, lx + 26.f, Cy(r), 16.f, c.t.text2);
             c.g.Text(links[i].text, R(lx + 48.f, r.top, r.right - 60.f, r.bottom), TS(15.f), c.t.text);
-            if (links[i].right) c.g.Text(links[i].right, R(r.right - 80.f, r.top, r.right - 42.f, r.bottom), TS(14.f), c.t.text2, HAlign::Right);
+            if (links[i].right) c.g.Text(links[i].right, R(r.right - 160.f, r.top, r.right - 42.f, r.bottom), TS(14.f), c.t.text2, HAlign::Right);
             c.g.DrawIcon(Icon::External, r.right - 24.f, Cy(r), 13.f, c.t.text2);
             if (i < 3) c.g.Line(lx + 1.f, r.bottom, lx + colW - 1.f, r.bottom, c.t.separator);
             c.ui.FocusRing(Inset(r, 2.f, 2.f), 6.f, id);

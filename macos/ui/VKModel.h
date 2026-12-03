@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKModel.h — VisKey macOS settings/state store shared by the keyboard adapter and the UI.
 // Persistent mode reads/writes NSUserDefaults; snapshot mode keeps everything in memory.
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 

@@ -1,4 +1,6 @@
-# VisKey CI: Linux (.deb) and macOS (.app/.dmg). MIT License, 1VISION.
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+# VisKey CI: Linux (.deb) and macOS (.app/.dmg).
 # A v* tag also publishes a GitHub pre-release; windows.yml appends the Windows files to the same release.
 name: CI
 
@@ -70,6 +72,8 @@ jobs:
         run: |
           dpkg-deb --info ibus-viskey_*_all.deb
           dpkg-deb --contents ibus-viskey_*_all.deb
+          dpkg-deb --contents ibus-viskey_*_all.deb | grep -q "usr/share/doc/ibus-viskey/copyright"
+          dpkg-deb --contents ibus-viskey_*_all.deb | grep -q "usr/share/doc/ibus-viskey/LICENSE"
 
       - name: Install .deb
         run: |
@@ -203,6 +207,11 @@ jobs:
         run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" VISKEY_REQUIRE_FEED_TEST=1 bash tests/test_sparkle_feed.sh
           dmg="VisKey-$ver-macOS.dmg"
           test -f "$dmg"
+          cmp LICENSE "$app/Contents/Resources/LICENSE"
+          mnt="$RUNNER_TEMP/dmg-mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          cmp LICENSE "$mnt/LICENSE"
+          hdiutil detach "$mnt" >/dev/null
           hdiutil imageinfo "$dmg" >/dev/null
           ls -l "$dmg"
 
@@ -263,7 +272,7 @@ jobs:
           # Appends GitHub's generated change list (categories in .github/release.yml) below the body.
           generate_release_notes: true
           body: |
-            VisKey ${{ github.ref_name }} - bộ gõ tiếng Việt Telex/VNI (Vietnamese input method). MIT License, by 1VISION.
+            VisKey ${{ github.ref_name }} - bộ gõ tiếng Việt Telex/VNI (Vietnamese input method). BSD-3-Clause, by 1VISION.
 
             **Windows** (x64 / ARM64)
             - Portable: unzip `VisKey-*-Windows-*-portable.zip` and run `VisKey.exe` (a single exe, no installation). Toggle Vietnamese with Ctrl+Space or Alt+Z.

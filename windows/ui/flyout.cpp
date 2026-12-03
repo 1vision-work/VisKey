@@ -1,4 +1,6 @@
-// VisKey for Windows - tray flyout (left click on the tray icon), MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - tray flyout (left click on the tray icon).
 //
 // Backdrop: on Windows 11 22H2+ DWM draws transient-window acrylic behind the whole client area
 // (DWMWA_SYSTEMBACKDROP_TYPE + DwmExtendFrameIntoClientArea(-1)); older builds use the accent

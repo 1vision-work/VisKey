@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKUpdate.h — update check shared by the "Kiểm tra cập nhật" button and the automatic check.
 // One anonymous GET of the public GitHub releases list: no cookies, no IDs, no query added.
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 

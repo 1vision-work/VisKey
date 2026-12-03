@@ -1,4 +1,6 @@
-// VKHUD.mm — see VKHUD.h. MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKHUD.mm — see VKHUD.h.
 
 #import "VKHUD.h"
 #import "VKUIKit.h"

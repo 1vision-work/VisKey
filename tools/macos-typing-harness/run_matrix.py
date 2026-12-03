@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Host-side orchestrator: runs the typing corpus inside a Tart VM for app x speed combos.
 
   python3 run_matrix.py --vm viskey-test --apps textedit,safari --delays 80,30,0 --im telex

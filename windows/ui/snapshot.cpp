@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKey for Windows - "--ui-snapshot <outdir>": renders every screen offscreen at 1.5x to PNG
 // (Direct2D on a WIC bitmap, PNG encoder through COM). No hooks, no tray icon, no registry.
-// MIT License, 1VISION.
 #include "views.h"
 
 #include <objbase.h>

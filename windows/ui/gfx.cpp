@@ -1,4 +1,6 @@
-// VisKey for Windows - Direct2D / DirectWrite drawing layer (MIT License, 1VISION).
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - Direct2D / DirectWrite drawing layer.
 #include "gfx.h"
 
 #include <objbase.h>

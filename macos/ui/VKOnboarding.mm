@@ -1,4 +1,6 @@
-// VKOnboarding.mm — see VKOnboarding.h. MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKOnboarding.mm — see VKOnboarding.h.
 
 #import "VKOnboarding.h"
 #import "VKUIKit.h"
@@ -286,7 +288,7 @@ static NSAttributedString *VKRich(NSArray<NSArray *> *segments, CGFloat size, NS
     shield.symbolName = @"checkmark.shield";
     shield.symbolSize = 15;
     [self.rightPanel addSubview:shield];
-    NSTextField *privacy = VKWrapLabel(@"Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép MIT.",
+    NSTextField *privacy = VKWrapLabel(@"Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép BSD-3-Clause.",
                                        VKFont(13.5, NSFontWeightRegular), VKTheme.textSecondary, W - 30);
     VKSetOrigin(privacy, 78, y);
     [self.rightPanel addSubview:privacy];

@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKey for Windows - settings window ("Bảng điều khiển"): custom-drawn with Direct2D, real EDIT
-// controls for text input, keyboard navigation and per-monitor DPI (MIT License, 1VISION).
+// controls for text input, keyboard navigation and per-monitor DPI.
 #include "views.h"
 
 #include <algorithm>

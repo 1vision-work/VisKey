@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +49,8 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$ROOT_DIR/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 # App icon + menu bar images (scripts/gen-brand-assets.sh); keep in sync with VISKEY_MACOS_RESOURCES in CMakeLists.txt.
 cp "$ROOT_DIR"/macos/Resources/AppIcon.icns "$ROOT_DIR"/macos/Resources/menubar-*.png "$APP_BUNDLE/Contents/Resources/"
+# Licence text inside the app (BSD-3-Clause clause 2), copied before signing; CMakeLists.txt does the same.
+cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 # Shown in the app (Settings sidebar, About, update check) and in Finder.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_BUILD" "$APP_BUNDLE/Contents/Info.plist"
@@ -125,6 +129,7 @@ DMG_STAGE="$BUILD_DIR/dmg_stage"
 rm -rf "$DMG_STAGE" "$DMG_PATH"
 mkdir -p "$DMG_STAGE"
 cp -R "$APP_BUNDLE" "$DMG_STAGE/"
+cp "$ROOT_DIR/LICENSE" "$DMG_STAGE/LICENSE"
 ln -s /Applications "$DMG_STAGE/Applications"
 
 hdiutil create -volname "VisKey Installer" \

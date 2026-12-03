@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Build, Developer ID sign, notarize, staple and verify the macOS release of VisKey.
 # Runs on the signer's Mac only: the signing certificate and the notary credentials stay in the
 # login keychain. CI keeps building/testing unsigned (ad-hoc) builds.
@@ -226,6 +228,7 @@ echo "==> DMG: build, sign, notarize, staple"
 STAGE="$WORK/dmg"
 mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/VisKey.app"
+cp LICENSE "$STAGE/LICENSE"  # licence text; the signed app also carries Contents/Resources/LICENSE
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "VisKey Installer" -srcfolder "$STAGE" -fs HFS+ -format UDZO \
     -imagekey zlib-level=9 -ov "$DMG" >/dev/null

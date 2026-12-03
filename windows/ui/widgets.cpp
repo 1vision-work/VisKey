@@ -1,4 +1,6 @@
-// VisKey for Windows - small immediate-mode widget kit on top of Gfx (MIT License, 1VISION).
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - small immediate-mode widget kit on top of Gfx.
 #include "widgets.h"
 
 #include <algorithm>

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Prints the VisKey version used for release file names and the version shown in the apps.
 #
 #   scripts/viskey_version.sh          -> 1.1.0-beta.5   (tag v1.1.0-beta.5)

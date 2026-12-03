@@ -35,4 +35,20 @@ Thanks for helping improve VisKey! Issues and pull requests are welcome, in Viet
 
 ## License
 
-By contributing you agree that your contribution is released under the [MIT License](LICENSE).
+VisKey is licensed under the [BSD 3-Clause License](LICENSE) (`SPDX-License-Identifier: BSD-3-Clause`),
+Copyright (c) 2026, Ngô Tiến Đạt (1VISION).
+
+* **Inbound = outbound:** by submitting a contribution you agree that it is licensed under the same
+  BSD 3-Clause License, and you confirm that you have the right to submit it (it is your own work,
+  or you clearly identify its source and licence). You keep the copyright in your contribution.
+  No separate contributor agreement is needed.
+* New source files start with:
+  ```
+  // SPDX-License-Identifier: BSD-3-Clause
+  // Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+  ```
+  (`#` comments in Python / shell / YAML).
+* "VisKey" and its logo are trademarks; see [TRADEMARKS.md](TRADEMARKS.md).
+
+Releases up to and including `v1.1.0-beta.5` were published under the MIT License and remain
+available under it.

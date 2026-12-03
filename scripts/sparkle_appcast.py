@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Adds (or replaces) one VisKey release in a Sparkle 2 appcast.
 
-Used by scripts/release_macos_signed.sh; standard library only. MIT License, 1VISION.
+Used by scripts/release_macos_signed.sh; standard library only.
 
     sparkle_appcast.py --in appcast.xml --out appcast.xml --version 1.1.0-beta.6 --build 412 \
         --url https://github.com/.../VisKey-1.1.0-beta.6-macOS.zip \

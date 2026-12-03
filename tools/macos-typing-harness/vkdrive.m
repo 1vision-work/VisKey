@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // vkdrive.m — in-VM typing driver for VisKey end-to-end tests.
 // Posts real CGEvent key events at the HID tap (so VisKey's HID-level event tap sees them like
 // hardware keys) and reads the resulting text back from the focused element via Accessibility.
