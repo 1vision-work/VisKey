@@ -14,7 +14,7 @@ output for the same keys. Harness and how to re-run it: `tools/macos-typing-harn
 | B2 | **macOS autocorrect & co. rewrite Vietnamese** (on by default): `đi` → `dì` every time, `câu` → `cầu`, `tôi` → `toi`, `thuowr` → `Thrower`; 6–7 % of cases in TextEdit/Safari. VisKey types into an English input source, so the text system "corrects" Vietnamese. | macOS settings | **Mitigated**: warning (spelling correction / inline predictive text on) + "open Keyboard settings" button on the Privacy page, sidebar dot and onboarding step 3. VisKey never changes the global setting itself. |
 | B3 | **Backspace inside a word corrupted the word**: one Backspace popped one raw key although a character can come from 2–3 keys (`đ`, `ê`, tone), so deleted letters came back: `ddepj⌫⌫p` → `ddep`, `banj⌫⌫p` → `bap`, `Code⌫⌫s` → `Cos`. In a property test (type a word, delete to a prefix, type something else, compare with fresh typing) 10 654 of 39 530 trials failed. | `core/viskey_engine.hpp`/`.py` `process_backspace` | **Fixed**: the word state is rebuilt from the raw-key prefix that types what is left on screen (0 / 39 370 failures, C++ and Python). |
 | B4 | **The `uơ` rhyme was impossible**: `thuowr` → `thuowr` (want `thuở`), `huow`, `khuowr`, VNI `thuo73`. `u o w` always produced `ươ`, invalid without a final, so auto-restore reverted it. | engine, horn step | **Fixed**: `uơ` after a consonant when no final yet; a final still makes `ươ` (`thương`, `người`). |
-| B5 | **Inline-autocomplete fields** (Spotlight): the injected Backspace deleted Spotlight's selected completion instead of the letter: `saa` → `saâ` (4/7 cases at 80 ms). The U+202F work-around was keyed on the frontmost app, which is the app *behind* Spotlight. | `macos/VisKeyApp.mm` | **Open** (no worse): the U+202F work-around now covers every browser family and Spotlight (detected from its on-screen window) and is no longer sent to apps without inline completion, but the race itself remains (master and this branch both 2/14 at 80 ms in the same VM): it needs the AX-selection-aware replacement of Phase 1. |
+| B5 | **Inline-autocomplete fields** (Spotlight): the injected Backspace deleted Spotlight's completion instead of the letter: `saa` → `saâ` (4/7 cases at 80 ms). The U+202F work-around was keyed on the frontmost app, which is the app *behind* Spotlight. | `macos/VisKeyApp.mm` | **Fixed in Phase 1**: Spotlight (macOS 26) draws its completion after the caret without putting it in `AXValue` or the selection and computes it asynchronously, so no keystroke sequence is safe; the word is now replaced over Accessibility (select its characters, set `AXSelectedText`), identified by the focused element's pid/role. 14/14 at 80 and 30 ms (Phase 0: 4/14, 13/14). Browser families keep the U+202F work-around. |
 | B6 | Telex/English collisions (`mix` → `mĩ`, `box` → `bõ`): valid Vietnamese syllables. | by design | Unchanged; type the English word with a doubled tone key (`mixx` → `mix`), now covered by regression rows. |
 
 Checked and fine: reopen-word on Backspace over a space, held Backspace (autorepeat),
@@ -42,13 +42,39 @@ in-word-Backspace cases; two corpus rows that expected the wrong thing were corr
 `mix tax…` row now types the English words with a doubled tone key). macOS text substitutions
 (autocorrect etc.) off in both, as the harness measures VisKey itself.
 
+## Phase 1 — adapter hardening (done)
+
+| # | Change | Notes |
+|---|---|---|
+| 1.1 | The event tap runs on its own user-interactive thread with its own `CFRunLoop`. Engine/adapter state lives on that thread only; the main thread hands it settings, VI/EN, hotkeys and app switches (`CFRunLoopPerformBlock`), the tap hands UI work back with `dispatch_async(main)`. | A blocked main thread (Settings window, popover, update check) no longer delays keys or gets the tap disabled. |
+| 1.2 | Backspaces + text still go out back-to-back through the tap proxy. Optional per-app pause between them: `defaults write org.viskey.inputmethod injectDelayUs -dict <bundle-id> <µs>` (≤ 20 ms, default none). | |
+| 1.3 | Optional AX cross-check (`axCrossCheck`, default on): after a pause of ≥ 250 ms, a replacement first checks that the text left of the caret is the word the engine believes is there (or an earlier state of it, if the app is still drawing). On a mismatch the engine resets and the key types normally instead of deleting blindly. | AX calls are time-boxed (80 ms); an app that times out is left alone for 30 s; Chromium/Electron apps are never inspected (asking for their focused element builds their whole AX tree). With keys < 250 ms apart the check is skipped, so fast typing never waits on AX. |
+| 1.3b | Inline-completion fields (Spotlight, `AXSearchField`; identified by the focused element's pid/role, not the frontmost app): AX replacement of the word (see B5); keystroke fallback with a Forward Delete first. | Spotlight answers AX late while it searches: 200 ms time box there, retried per key, never backed off. |
+| 1.4 | More word resets: Forward Delete, Help/Insert, any Fn/Globe key (Fn-arrows = Home/End/Page keys), Caps Lock, and focus moving inside the frontmost app (AXObserver for focused-element / focused-window changes, registered off the key path). | |
+
+Measured in a Tart clone of `adk-base` (macOS 26.2), Phase 0 (#22 @ 13b54ce, plus only the
+test stall hook) and Phase 1 in the same VM, macOS text substitutions off, Safari/Chrome address
+bars with a seeded typed-URL history (`seed_history.sh`) so inline completions show up while words
+are rewritten:
+
+| App | Key delay | Phase 0 | Phase 1 |
+|---|---|---|---|
+| TextEdit | 30 / 0 ms | 147/147 · 147/147 | 147/147 · 147/147 |
+| Safari page textarea | 30 / 0 ms | 147/147 · 147/147 | 147/147 · 147/147 |
+| Safari address bar (seeded history) | 30 / 0 ms | 145/145 · 142/145 | 145/145 · **145/145** |
+| Chrome page textarea | 30 / 0 ms | 147/147 · 147/147 | 147/147 · 147/147 |
+| Chrome omnibox (seeded history) | 30 / 0 ms | 120/120 typed¹ · 145/145 | 145/145 · 145/145 |
+| VS Code | 30 / 0 ms | 146/146 · 146/146 | 146/146 · 146/146 |
+| Spotlight | 80 / 30 ms | 4/14 · 13/14 | **14/14 · 14/14** |
+| TextEdit, main thread blocked 1.5 s every 2.2 s | 30 ms | 18/147 | **147/147** |
+| Text replaced behind VisKey's back (AX cross-check), TextEdit / Safari | 30 ms + pauses | 4/6 · 4/6 | **6/6 · 6/6** |
+| Focus moved to another field inside Safari (no key/click) | 30 ms | 0/2 | **2/2** |
+| TextEdit, VNI | 30 ms | 30/30 | 30/30 |
+
+¹ The run hit the harness' time limit after 120 cases on the loaded host (all 120 correct).
+
 ## Remaining plan
 
-* **Phase 1 — adapter hardening (≈ 1–1.5 weeks):** run the event tap on its own thread/run loop
-  (main-thread UI work can no longer delay or time out the tap); AX-selection-aware replacement for
-  inline-completion fields (delete the selected completion first) and drop the U+202F trick; an
-  optional AX cross-check of the text left of the caret before deleting; treat more keys as word
-  boundaries (Forward-Delete, Fn-arrows, focus change inside an app).
 * **Phase 2 — structural option (≈ 3–5 weeks):** an InputMethodKit input method
   (`insertText:replacementRange:`, no marked text) solves ordering and the autocorrect language
   issue by construction; keep the event-tap path as a compatibility mode for apps that ignore
