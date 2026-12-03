@@ -10,10 +10,13 @@ is a bug, so please [open an issue](https://github.com/1vision-work/VisKey/issue
 - **Your typing never leaves your computer.** Keystrokes, typed text, macros, per-app rules and
   settings are processed and stored locally only.
 - **No telemetry, analytics, crash reporting, advertising or accounts.**
-- **The only network request VisKey makes is an update check**: an anonymous HTTPS `GET` of the
-  public release list of this repository on GitHub. It runs when you press *Kiểm tra cập nhật*
+- **The only network requests VisKey makes are for updates**: an anonymous HTTPS `GET` of public
+  release information of this repository on GitHub. It runs when you press *Kiểm tra cập nhật*
   (Check for updates), or automatically at most once every 24 hours. The automatic check can be
-  switched off. VisKey never downloads or installs anything by itself.
+  switched off. On macOS, VisKey downloads and installs an update only when you click *Install
+  Update* (or if you tick Sparkle's "Automatically download and install updates" box); every
+  download is checked against VisKey's EdDSA signature before it is installed. Windows and Linux
+  only open the release page.
 
 ## The update check
 
@@ -27,6 +30,22 @@ is a bug, so please [open an issue](https://github.com/1vision-work/VisKey/issue
 | **Result** | If a newer version exists, VisKey shows a notice (Windows: one tray balloon per version; macOS: a line in the menu-bar popover, once per version; Linux: a banner and tab badge in the settings window, plus one in-app toast per version). Clicking it opens the release page in your web browser. Nothing is downloaded or installed |
 | **Timeout** | 8 seconds |
 
+### macOS: Sparkle in-app updates
+
+`VisKey.app` (macOS 12 or later) uses [Sparkle 2](https://sparkle-project.org) (`macos/ui/VKSparkle.mm`)
+instead of the request above:
+
+| | |
+| :--- | :--- |
+| **Feed** | `GET https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml` (HTTPS only; `SUFeedURL` in `macos/Info.plist`). The feed itself carries an EdDSA signature; an unsigned or altered feed is rejected (`SURequireSignedFeed`) |
+| **Request headers** | Sparkle's `User-Agent` (`VisKey/<version> Sparkle/<version>`) |
+| **Not sent** | Sparkle's optional system profile is off (no OS/CPU/language report), no cookies, no identifiers, no typed text or settings |
+| **Download** | Only after you click *Install Update* (or opted in to automatic updates): the `.zip` attached to the GitHub release, checked against the EdDSA public key built into the app (`SUPublicEDKey`) and Apple's code signature before it replaces VisKey.app |
+| **When** | *Kiểm tra cập nhật…* (menu, *Giới thiệu* page, popover notice), and the automatic check at most once every 24 h (`SUScheduledCheckInterval`), switched with the same *Tự động kiểm tra cập nhật* setting |
+
+If Sparkle cannot be loaded (macOS 11, or a build without it), the macOS app falls back to the
+release-list check described above.
+
 As with any HTTPS request, GitHub (and any proxy or network operator in between) can see your
 IP address, the time of the request and the headers above. GitHub's handling of that data is
 covered by the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
@@ -37,7 +56,7 @@ The request uses the operating system's normal network stack and proxy settings.
 | Platform | Code | Manual check | Automatic check |
 | :--- | :--- | :--- | :--- |
 | **Windows** (`VisKey.exe`) | `windows/ui/store.cpp` (`FetchLatestRelease`, WinHTTP), scheduling in `windows/VisKeyWin.cpp` | *Cập nhật* page → *Kiểm tra cập nhật* | While VisKey is running (tray): first evaluated 30 s after start, then every 3 h; the request is only made if the last attempt is at least 24 h old |
-| **macOS** (`VisKey.app`) | `macos/ui/VKUpdate.mm` (`VKFetchLatestRelease`, `NSURLSession` ephemeral session, no cookies, no cache) | *Giới thiệu* page → *Kiểm tra cập nhật* | While VisKey is running: evaluated 20 s after start, every 3 h, and after the Mac wakes; the request is only made if the last attempt is at least 24 h old |
+| **macOS** (`VisKey.app`) | `macos/ui/VKSparkle.mm` (Sparkle 2, see above); fallback `macos/ui/VKUpdate.mm` (`VKFetchLatestRelease`, `NSURLSession` ephemeral session, no cookies, no cache) | *Giới thiệu* page → *Kiểm tra cập nhật* | While VisKey is running: Sparkle checks at most once every 24 h. Fallback: evaluated 20 s after start, every 3 h, and after the Mac wakes; the request is only made if the last attempt is at least 24 h old |
 | **Linux** (`viskey-settings`) | `linux/ibus/viskey_settings_model.py` (`fetch_releases`, Python `urllib`) | *Giới thiệu* tab → *Kiểm tra cập nhật* (GTK and Tk settings windows) | Only while the GTK settings window (`viskey-settings`) is open: evaluated 5 s after it opens and every 3 h; the request is only made if the last attempt is at least 24 h old. The IBus input engine itself (`ibus_viskey.py`) never uses the network |
 
 Every attempt counts towards the 24 h limit, whether it succeeded or failed.

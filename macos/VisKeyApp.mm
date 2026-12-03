@@ -30,6 +30,7 @@
 #import "ui/VKHUD.h"
 #import "ui/VKOnboarding.h"
 #import "ui/VKUpdate.h"
+#import "ui/VKSparkle.h"
 
 static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event marker
 
@@ -43,7 +44,8 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (strong, nonatomic) VKHUDController *hud;
 @property (strong, nonatomic) id popoverMonitor;
 @property (strong, nonatomic) NSTimer *permissionTimer;
-@property (strong, nonatomic) VKUpdateChecker *updater;
+@property (strong, nonatomic) VKUpdateChecker *updater;   // fallback when Sparkle is unavailable
+@property (strong, nonatomic) VKSparkleUpdater *sparkle;  // in-app updates (nil: not loaded)
 @property (assign, nonatomic) CFMachPortRef eventTap;
 @property (assign, nonatomic) CFRunLoopSourceRef runLoopSource;
 @property (copy, nonatomic) NSString *snapshotDir;
@@ -1067,9 +1069,15 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         [self showOnboarding];
     }
 
-    // Automatic update check: main-run-loop timers, the request itself runs on a background session.
-    self.updater = [[VKUpdateChecker alloc] initWithModel:self.model];
-    [self.updater start];
+    // Updates: Sparkle downloads, verifies (EdDSA) and installs them. If it cannot load, the old
+    // check (GitHub releases API, opens the release page) runs instead: main-run-loop timers, the
+    // request itself on a background session.
+    self.sparkle = [VKSparkleUpdater startWithModel:self.model];
+    self.model.inAppUpdates = self.sparkle != nil;
+    if (!self.sparkle) {
+        self.updater = [[VKUpdateChecker alloc] initWithModel:self.model];
+        [self.updater start];
+    }
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
@@ -1326,6 +1334,8 @@ static const NSUInteger kVKProbeEveryTicks = 4;
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"VisKey"];
     NSMenuItem *prefs = [appMenu addItemWithTitle:@"Bảng điều khiển…" action:@selector(openSettingsWindow:) keyEquivalent:@","];
     prefs.target = self;
+    NSMenuItem *check = [appMenu addItemWithTitle:@"Kiểm tra cập nhật…" action:@selector(checkForUpdatesMenu:) keyEquivalent:@""];
+    check.target = self;
     [appMenu addItem:[NSMenuItem separatorItem]];
     [appMenu addItemWithTitle:@"Thoát VisKey" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;
@@ -1385,6 +1395,8 @@ static const NSUInteger kVKProbeEveryTicks = 4;
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"VisKey"];
         NSMenuItem *prefs = [menu addItemWithTitle:@"Bảng điều khiển…" action:@selector(openSettingsWindow:) keyEquivalent:@","];
         prefs.target = self;
+        NSMenuItem *check = [menu addItemWithTitle:@"Kiểm tra cập nhật…" action:@selector(checkForUpdatesMenu:) keyEquivalent:@""];
+        check.target = self;
         [menu addItem:[NSMenuItem separatorItem]];
         [menu addItemWithTitle:@"Thoát VisKey" action:@selector(terminate:) keyEquivalent:@"q"];
         self.statusItem.menu = menu;
@@ -1616,11 +1628,34 @@ static const NSUInteger kVKProbeEveryTicks = 4;
 
 - (void)vk_checkForUpdates {
     if (self.snapshotMode) return;
+    if (self.sparkle) {
+        [self.popover performClose:nil];
+        [self.sparkle checkForUpdates];
+        return;
+    }
     [self.updater checkNow];
+}
+
+/// "Kiểm tra cập nhật…" in the app menu and the status item's right-click menu.
+- (void)checkForUpdatesMenu:(id)sender {
+    if (self.snapshotMode) return;
+    // Without Sparkle the result is shown on the About page, so open it.
+    if (!self.sparkle) [self vk_openSettingsPage:VKSettingsPageAbout];
+    [self vk_checkForUpdates];
 }
 
 - (void)vk_openUpdateDownload {
     if (self.snapshotMode) return;
+    if (self.sparkle) {
+        // Shows the update Sparkle found in the background: one click to download, verify and install.
+        [self.popover performClose:nil];
+        [self.sparkle checkForUpdates];
+        if (self.model.updateNoticePending) {
+            self.model.updateNoticePending = NO;
+            [self.model notifyUpdateStateChanged];
+        }
+        return;
+    }
     NSString *u = self.model.availableUpdateURL;
     if (!u.length) u = [VKRepoURL stringByAppendingString:@"/releases"];
     NSURL *url = [NSURL URLWithString:u];

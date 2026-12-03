@@ -7,7 +7,8 @@ BUILD_DIR="$ROOT_DIR/build_macos"
 APP_BUNDLE="$BUILD_DIR/VisKey.app"
 # Version from the git tag (v1.1.0-beta.5 -> 1.1.0-beta.5), else the default; see scripts/viskey_version.sh.
 APP_VER="$(bash "$SCRIPT_DIR/viskey_version.sh")"
-APP_VER_NUMERIC="$(bash "$SCRIPT_DIR/viskey_version.sh" --numeric)"
+# CFBundleVersion: increasing build number, which Sparkle uses to order updates (see viskey_version.sh).
+APP_BUILD="$(bash "$SCRIPT_DIR/viskey_version.sh" --build)"
 DMG_NAME="VisKey-${APP_VER}-macOS.dmg"
 DMG_PATH="$ROOT_DIR/$DMG_NAME"
 # --app-only: stop after building and ad-hoc signing build_macos/VisKey.app (no .dmg, no install
@@ -48,7 +49,35 @@ cp "$ROOT_DIR/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$ROOT_DIR"/macos/Resources/AppIcon.icns "$ROOT_DIR"/macos/Resources/menubar-*.png "$APP_BUNDLE/Contents/Resources/"
 # Shown in the app (Settings sidebar, About, update check) and in Finder.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$APP_BUNDLE/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_VER_NUMERIC" "$APP_BUNDLE/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_BUILD" "$APP_BUNDLE/Contents/Info.plist"
+
+# Sparkle 2 (in-app updates): checksum-pinned download, embedded in Contents/Frameworks and loaded at
+# run time by macos/ui/VKSparkle.mm (not linked: the app still starts without it).
+# VISKEY_NO_SPARKLE=1 builds without it (the app then only links to the release page).
+SPARKLE_CFLAGS=()
+if [[ "${VISKEY_NO_SPARKLE:-0}" != 1 ]]; then
+    SPARKLE_DIR="$(bash "$SCRIPT_DIR/fetch_sparkle.sh")"
+    mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+    ditto "$SPARKLE_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+    # VisKey is not sandboxed: Sparkle uses its XPC services only when SUEnableInstallerLauncherService /
+    # SUEnableDownloaderService are set, so they are removed (Sparkle docs, "Removing the XPC Services").
+    rm -rf "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
+           "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/XPCServices"
+    # Headers are only needed to compile; they are not shipped.
+    rm -rf "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B/"{Headers,PrivateHeaders,Modules} \
+           "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/"{Headers,PrivateHeaders,Modules}
+    # Sparkle's license (MIT, plus the external licenses it lists) ships with every copy of the
+    # framework: THIRD_PARTY_NOTICES.md must contain the fetched LICENSE verbatim.
+    python3 -I - "$SPARKLE_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" <<'PY' || exit 1
+import sys
+lic = open(sys.argv[1], encoding="utf-8").read().strip()
+if lic not in open(sys.argv[2], encoding="utf-8").read():
+    sys.exit("error: THIRD_PARTY_NOTICES.md does not contain Sparkle's LICENSE (Sparkle version bumped?)")
+PY
+    cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_NOTICES.md"
+    SPARKLE_CFLAGS=(-F "$SPARKLE_DIR")
+    echo " -> Sparkle: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SPARKLE_DIR/Sparkle.framework/Resources/Info.plist")"
+fi
 
 # Sources: keep in sync with VISKEY_MACOS_SOURCES in CMakeLists.txt.
 MACOS_SOURCES=(
@@ -66,17 +95,18 @@ MACOS_SOURCES=(
     "$ROOT_DIR/macos/ui/VKHUD.mm"
     "$ROOT_DIR/macos/ui/VKOnboarding.mm"
     "$ROOT_DIR/macos/ui/VKUpdate.mm"
+    "$ROOT_DIR/macos/ui/VKSparkle.mm"
 )
 
 # Try Universal build (arm64 + x86_64), fallback to host architecture
 if clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 \
-    "${MACOS_SOURCES[@]}" \
+    ${SPARKLE_CFLAGS[@]+"${SPARKLE_CFLAGS[@]}"} "${MACOS_SOURCES[@]}" \
     -framework Cocoa -framework ApplicationServices -framework Carbon \
     -o "$APP_BUNDLE/Contents/MacOS/VisKey" 2>/dev/null; then
     echo " -> Da bien dich thanh cong Universal Binary (Apple Silicon + Intel)!"
 else
     clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=11.0 \
-        "${MACOS_SOURCES[@]}" \
+        ${SPARKLE_CFLAGS[@]+"${SPARKLE_CFLAGS[@]}"} "${MACOS_SOURCES[@]}" \
         -framework Cocoa -framework ApplicationServices -framework Carbon \
         -o "$APP_BUNDLE/Contents/MacOS/VisKey"
     echo " -> Da bien dich thanh cong cho kien truc may hien tai ($(uname -m))!"

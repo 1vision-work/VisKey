@@ -138,8 +138,10 @@ static const CGFloat kVKPopW = 340.0;
 #pragma mark - Update line
 
 /// "● Có bản mới x.y.z — Tải về ↗" (shown once per new version, see VKModel.updateNoticePending).
+/// With Sparkle (inApp): "… — Cập nhật" with a download glyph; the click opens Sparkle's install window.
 @interface VKUpdateRow : VKControlView
 @property (nonatomic, copy) NSString *version;
+@property (nonatomic) BOOL inApp;
 @end
 
 @implementation VKUpdateRow
@@ -157,12 +159,12 @@ static const CGFloat kVKPopW = 340.0;
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(12, round(NSMidY(b) - 4), 8, 8)] fill];
 
     NSDictionary *aa = @{NSFontAttributeName: VKFont(13.5, NSFontWeightSemibold), NSForegroundColorAttributeName: VKTheme.primary};
-    NSString *action = @"Tải về";
+    NSString *action = self.inApp ? @"Cập nhật" : @"Tải về";
     NSSize as = [action sizeWithAttributes:aa];
     CGFloat arrowW = 12;
     CGFloat ax = b.size.width - 12 - arrowW - 3 - as.width;
     [action drawAtPoint:NSMakePoint(ax, round(NSMidY(b) - as.height / 2.0)) withAttributes:aa];
-    VKDrawSymbol(@"arrow.up.right", 10, NSFontWeightSemibold, VKTheme.primary,
+    VKDrawSymbol(self.inApp ? @"arrow.down.circle" : @"arrow.up.right", 10, NSFontWeightSemibold, VKTheme.primary,
                  NSMakeRect(ax + as.width + 3, 0, arrowW, b.size.height));
 
     NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
@@ -339,7 +341,8 @@ static const CGFloat kVKPopW = 340.0;
         VKUpdateRow *update = [[VKUpdateRow alloc] initWithFrame:NSMakeRect(pad, y, IW, 36)];
         update.version = m.availableUpdateVersion;
         update.showsHandCursor = YES;
-        update.toolTip = @"Mở trang tải về trên GitHub";
+        update.inApp = m.inAppUpdates;
+        update.toolTip = m.inAppUpdates ? @"Tải, kiểm tra chữ ký và cài bản mới" : @"Mở trang tải về trên GitHub";
         update.onClick = ^{ [weakSelf.model.actions vk_openUpdateDownload]; };
         [root addSubview:update];
         y += 36 + 12;

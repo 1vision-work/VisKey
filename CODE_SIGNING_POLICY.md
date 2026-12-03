@@ -9,7 +9,10 @@
 > with the maintainer's Apple *Developer ID Application* certificate (hardened runtime, no
 > entitlements) and notarized and stapled by Apple. That signing runs only on the maintainer's Mac;
 > the keys and notary credentials stay in its keychain. CI builds of the macOS app stay ad-hoc
-> signed. See `VISKEY_BUILD_GUIDE.md`, section 3.5.
+> signed. See `VISKEY_BUILD_GUIDE.md`, section 3.5. The macOS app embeds one third-party framework,
+> [Sparkle 2](https://sparkle-project.org) (in-app updates, pinned version and SHA-256 in
+> `scripts/fetch_sparkle.sh`), which that script re-signs with the same Developer ID; update archives
+> are also EdDSA-signed with a key kept in the maintainer's keychain (section 3.6).
 
 Once approved, the following will apply:
 
@@ -24,8 +27,8 @@ default branch:
 - `VisKey.exe` (inside `VisKey-<version>-Windows-<arch>-portable.zip`)
 - `VisKey-<version>-Windows-Setup.exe` (Inno Setup installer)
 
-No binaries built outside CI, and no third-party binaries, are signed. VisKey does not bundle
-third-party libraries (see [README.md](README.md#1-giấy-phép--mã-nguồn)).
+No binaries built outside CI, and no third-party binaries, are signed. The Windows binaries bundle
+no third-party libraries (see [README.md](README.md#1-giấy-phép--mã-nguồn)).
 
 ## Team roles
 
