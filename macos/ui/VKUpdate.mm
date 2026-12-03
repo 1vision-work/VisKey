@@ -3,6 +3,7 @@
 #import "VKUpdate.h"
 #import "VKModel.h"
 #include <string>
+#include <vector>
 #include "VKUpdatePolicy.hpp"
 
 NSString *const VKRepoURL = @"https://github.com/1vision-work/VisKey";
@@ -11,29 +12,6 @@ static NSString *const kVKReleasesAPI = @"https://api.github.com/repos/1vision-w
 static const NSTimeInterval kVKUpdateTimeout = 8.0;
 static const NSTimeInterval kVKAutoCheckLaunchDelay = 20.0;      // let startup finish first
 static const NSTimeInterval kVKAutoCheckTimerInterval = 3 * 3600.0;  // re-evaluate; the policy throttles to 24 h
-
-#pragma mark - Version helpers
-
-static NSArray<NSNumber *> *VKVersionParts(NSString *version) {
-    NSString *v = [version stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    if ([v hasPrefix:@"v"] || [v hasPrefix:@"V"]) v = [v substringFromIndex:1];
-    NSRange cut = [v rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"-+ "]];
-    if (cut.location != NSNotFound) v = [v substringToIndex:cut.location];
-    NSMutableArray<NSNumber *> *parts = [NSMutableArray array];
-    for (NSString *p in [v componentsSeparatedByString:@"."]) [parts addObject:@(p.integerValue)];
-    return parts;
-}
-
-static NSComparisonResult VKCompareVersions(NSString *a, NSString *b) {
-    NSArray<NSNumber *> *pa = VKVersionParts(a), *pb = VKVersionParts(b);
-    NSUInteger n = MAX(pa.count, pb.count);
-    for (NSUInteger i = 0; i < n; i++) {
-        NSInteger x = i < pa.count ? pa[i].integerValue : 0;
-        NSInteger y = i < pb.count ? pb[i].integerValue : 0;
-        if (x != y) return x < y ? NSOrderedAscending : NSOrderedDescending;
-    }
-    return NSOrderedSame;
-}
 
 #pragma mark - Result
 
@@ -100,21 +78,26 @@ static VKUpdateResult *VKParseReleases(NSData *data, NSURLResponse *response, NS
     if (![obj isKindOfClass:[NSArray class]]) {
         return [VKUpdateResult resultWithStatus:VKUpdateStatusBadData currentVersion:current latestVersion:nil releaseURL:nil httpCode:code];
     }
-    // Newest non-draft release; pre-releases count (VisKey publishes its builds as pre-releases).
-    NSDictionary *latest = nil;
+    // Highest-precedence (SemVer 2.0) non-draft release among those returned; pre-releases count
+    // (VisKey publishes its builds as pre-releases). API order is not relied on.
+    NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+    std::vector<std::string> tags;
     for (id rel in (NSArray *)obj) {
         if (![rel isKindOfClass:[NSDictionary class]]) continue;
         if ([rel[@"draft"] respondsToSelector:@selector(boolValue)] && [rel[@"draft"] boolValue]) continue;
         if (![rel[@"tag_name"] isKindOfClass:[NSString class]]) continue;
-        latest = rel;
-        break;
+        [candidates addObject:rel];
+        tags.push_back([rel[@"tag_name"] UTF8String] ?: "");
     }
-    if (!latest) {
+    int best = vkupdate::PickLatestTag(tags);
+    if (best < 0) {
         return [VKUpdateResult resultWithStatus:VKUpdateStatusNoRelease currentVersion:current latestVersion:nil releaseURL:nil httpCode:code];
     }
-    NSString *tag = latest[@"tag_name"];
-    NSString *clean = [tag hasPrefix:@"v"] || [tag hasPrefix:@"V"] ? [tag substringFromIndex:1] : tag;
-    if (VKCompareVersions(clean, current) == NSOrderedDescending) {
+    NSDictionary *latest = candidates[(NSUInteger)best];
+    vkupdate::Version latestV;
+    vkupdate::ParseVersion(tags[(size_t)best], latestV);
+    if (vkupdate::IsNewerVersion(tags[(size_t)best], current.UTF8String ?: "")) {
+        NSString *clean = @(vkupdate::FormatVersion(latestV).c_str());
         id html = latest[@"html_url"];
         NSString *url = [html isKindOfClass:[NSString class]] ? html : [VKRepoURL stringByAppendingString:@"/releases"];
         return [VKUpdateResult resultWithStatus:VKUpdateStatusAvailable currentVersion:current latestVersion:clean releaseURL:url httpCode:code];

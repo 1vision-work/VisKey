@@ -4,6 +4,9 @@
 #include "../ui/update_policy.h"
 
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
 
 using namespace vk::update;
 
@@ -18,19 +21,91 @@ static int g_failed = 0, g_run = 0;
         }                                                              \
     } while (0)
 
-static void TestParseVersion() {
-    int v[3];
-    CHECK(ParseVersion(L"v1.2.3", v) && v[0] == 1 && v[1] == 2 && v[2] == 3);
-    CHECK(ParseVersion(L"1.10", v) && v[0] == 1 && v[1] == 10 && v[2] == 0);
-    CHECK(ParseVersion(L"V2", v) && v[0] == 2 && v[1] == 0);
-    CHECK(ParseVersion(L"1.2.3-beta.4", v) && v[2] == 3);
-    CHECK(!ParseVersion(L"", v));
-    CHECK(!ParseVersion(L"latest", v));
-    CHECK(IsNewer(L"1.0.1", L"1.0.0"));
-    CHECK(IsNewer(L"1.10.0", L"1.9.9"));
-    CHECK(!IsNewer(L"1.0.0", L"1.0.0"));
-    CHECK(!IsNewer(L"0.9.0", L"1.0.0"));
-    CHECK(IsNewer(L"1.0.0", L""));
+// ---- Version precedence (SemVer 2.0). Same tables as tests/test_update_policy.cpp (macOS) and
+// tests/test_linux_update_check.py: keep the three in sync.
+struct CompareCase { const wchar_t *a, *b; int expected; };
+static const CompareCase kCompareCases[] = {
+    {L"1.1.0-beta.5", L"1.1.0-beta.6", -1},
+    {L"1.1.0-beta.6", L"1.1.0-rc.1", -1},
+    {L"1.1.0-rc.1", L"1.1.0", -1},
+    {L"1.1.0", L"1.1.1", -1},
+    {L"1.1.0-beta.9", L"1.1.0-beta.10", -1},
+    {L"1.1.0-alpha", L"1.1.0-alpha.1", -1},
+    {L"1.1.0-alpha.1", L"1.1.0-alpha.beta", -1},
+    {L"1.1.0-alpha.beta", L"1.1.0-beta", -1},
+    {L"1.1.0-beta", L"1.1.0-beta.2", -1},
+    {L"1.1.0-RC.1", L"1.1.0-rc.1", -1},
+    {L"1.0.0-beta.99999999999999999998", L"1.0.0-beta.99999999999999999999", -1},
+    {L"1.9.9", L"1.10.0", -1},
+    {L"1.99.99", L"2.0.0", -1},
+    {L"0.9.9", L"1.0.0-rc.1", -1},
+    {L"v1.1.0-beta.6", L"1.1.0-beta.6", 0},
+    {L"V1.1.0", L"1.1.0", 0},
+    {L"1.1.0+build.5", L"1.1.0+build.9", 0},
+    {L"1.1.0-beta.6+exp.sha.5114f85", L"1.1.0-beta.6", 0},
+    {L"1.0", L"1.0.0", 0},
+    {L"1.0.0-beta.01", L"1.0.0-beta.1", 0},
+};
+
+struct ParseCase { const wchar_t *text, *canonical; };  // canonical == nullptr: not a version
+static const ParseCase kParseCases[] = {
+    {L"v1.2.3", L"1.2.3"},
+    {L"1.2", L"1.2.0"},
+    {L"V2", L"2.0.0"},
+    {L" 1.1.0-beta.5 ", L"1.1.0-beta.5"},
+    {L"1.1.0-rc.1+build.7", L"1.1.0-rc.1"},
+    {L"1.1.0+b", L"1.1.0"},
+    {L"v1.2.0-rc1", L"1.2.0-rc1"},
+    {L"", nullptr},
+    {L"v", nullptr},
+    {L"nightly", nullptr},
+    {L"latest", nullptr},
+    {L"1.2.3.4", nullptr},
+    {L"1.x", nullptr},
+    {L"1.0-", nullptr},
+    {L"1.0.0-beta..1", nullptr},
+    {L"1.0.0+", nullptr},
+};
+
+struct PickCase { std::vector<std::string> tags; const char* expected; };  // non-draft tags, in API order
+static const PickCase kPickCases[] = {
+    {{"v1.1.0-beta.5", "v1.1.0-beta.6"}, "v1.1.0-beta.6"},  // API order is not trusted
+    {{"v1.1.0-beta.10", "v1.1.0-beta.9"}, "v1.1.0-beta.10"},
+    {{"v1.1.0-rc.1", "v1.1.0", "v1.1.0-beta.6"}, "v1.1.0"},
+    {{"nightly", "v1.0.0"}, "v1.0.0"},
+    {{"nightly"}, nullptr},
+    {{}, nullptr},
+};
+
+static int Sign(int x) { return (x > 0) - (x < 0); }
+
+static void TestVersionTables() {
+    for (const CompareCase& c : kCompareCases) {
+        Version a, b;
+        CHECK(ParseVersion(c.a, a) && ParseVersion(c.b, b));
+        CHECK(Sign(CompareVersion(a, b)) == c.expected);
+        CHECK(Sign(CompareVersion(b, a)) == -c.expected);
+        CHECK(IsNewer(c.a, c.b) == (c.expected > 0));
+    }
+    for (const ParseCase& c : kParseCases) {
+        Version v;
+        bool ok = ParseVersion(c.text, v);
+        CHECK(ok == (c.canonical != nullptr));
+        if (ok && c.canonical) CHECK(FormatVersion(v) == c.canonical);
+    }
+    for (const PickCase& c : kPickCases) {
+        std::string body = "[";
+        for (size_t i = 0; i < c.tags.size(); ++i) body += (i ? "," : "") + std::string("{\"tag_name\":\"") + c.tags[i] + "\"}";
+        body += "]";
+        std::wstring tag, latest;
+        bool ok = PickLatestRelease(body, tag, latest);
+        CHECK(ok == (c.expected != nullptr));
+        if (ok && c.expected) CHECK(tag == std::wstring(c.expected, c.expected + std::strlen(c.expected)));
+    }
+    // The bug this fixes: a beta user must hear about the next beta.
+    CHECK(IsNewer(L"1.1.0-beta.6", L"1.1.0-beta.5"));
+    CHECK(!IsNewer(L"1.1.0-beta.6", L"1.1.0"));
+    CHECK(IsNewer(L"1.0.0", L""));   // unparsable current -> any release is newer
     CHECK(!IsNewer(L"", L"1.0.0"));
 }
 
@@ -39,11 +114,24 @@ static void TestPickLatest() {
     std::string body = "[{\"tag_name\": \"v1.0.0\"},{\"tag_name\":\"v1.2.0-rc1\"},{\"tag_name\" : \"v1.1.5\"},{\"tag_name\":\"nightly\"}]";
     CHECK(PickLatestRelease(body, tag, latest));
     CHECK(tag == L"v1.2.0-rc1");  // pre-releases count
-    CHECK(latest == L"1.2.0");
+    CHECK(latest == L"1.2.0-rc1");  // and keep their suffix
+    // Real GitHub shape: nested objects, a draft, escaped strings; the newest is listed last.
+    body =
+        "[{\"url\":\"x\",\"tag_name\":\"v9.0.0\",\"draft\":true,\"prerelease\":false},"
+        " {\"tag_name\":\"v1.1.0-beta.5\",\"name\":\"say \\\"hi\\\" {\",\"draft\":false,"
+        "  \"author\":{\"login\":\"a\",\"tag_name\":\"v8.0.0\"},\"assets\":[{\"name\":\"tag_name\"}]},"
+        " {\"body\":\"}]\",\"tag_name\":\"v1.1.0-beta.6+build.3\",\"draft\": false ,\"prerelease\":true}]";
+    CHECK(PickLatestRelease(body, tag, latest));
+    CHECK(tag == L"v1.1.0-beta.6+build.3");
+    CHECK(latest == L"1.1.0-beta.6");
+    CHECK(PickLatestRelease("[{\"draft\":true,\"tag_name\":\"v2.0.0\"},{\"tag_name\":\"v1.0.0\"}]", tag, latest));
+    CHECK(latest == L"1.0.0");  // "draft" before "tag_name" also counts
     tag.clear();
     CHECK(!PickLatestRelease("[]", tag, latest));
     CHECK(!PickLatestRelease("[{\"tag_name\":\"nightly\"}]", tag, latest));
+    CHECK(!PickLatestRelease("[{\"tag_name\":\"v1.0.0\",\"draft\":true}]", tag, latest));
     CHECK(!PickLatestRelease("{\"tag_name\":", tag, latest));  // truncated reply
+    CHECK(!PickLatestRelease("{\"message\":\"API rate limit exceeded\"}", tag, latest));
 }
 
 static void TestAutoCheckDue() {
@@ -96,7 +184,7 @@ static void TestNotifyOnce() {
 }
 
 int main() {
-    TestParseVersion();
+    TestVersionTables();
     TestPickLatest();
     TestAutoCheckDue();
     TestNotifyOnce();
