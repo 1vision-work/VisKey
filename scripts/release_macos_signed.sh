@@ -20,9 +20,9 @@
 # Output:   VisKey-<version>-macOS.dmg  (signed, notarized, stapled; contains the stapled app)
 #           VisKey-<version>-macOS.zip  (stapled VisKey.app; also the Sparkle update archive)
 #           appcast.xml (Sparkle feed with this release added; EdDSA signature of the .zip)
-#           SHA256SUMS.txt, notarization.txt (submission IDs), verification.txt, publish.txt
+#           SHA256SUMS.txt, notarization.txt (submission IDs), verification.txt, publish.sh
 # Nothing is uploaded: publishing the GitHub release and the appcast is a separate, manual step
-# (the exact commands are printed at the end and saved in publish.txt).
+# (the exact commands are written to publish.sh, for the owner to review and run with bash).
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$(uname -s)" == "Darwin" ]] || die "macOS only"
-for t in git codesign spctl xcrun ditto hdiutil shasum plutil security clang++ curl python3; do
+for t in git codesign spctl xcrun ditto hdiutil shasum plutil security clang++ curl python3 xmllint; do
     command -v "$t" >/dev/null || die "missing tool: $t (install Xcode Command Line Tools: xcode-select --install)"
 done
 
@@ -124,7 +124,7 @@ DMG="$OUT/VisKey-$VERSION-macOS.dmg"
 NOTES="$OUT/notarization.txt"
 VERIFY="$OUT/verification.txt"
 APPCAST="$OUT/appcast.xml"
-PUBLISH="$OUT/publish.txt"
+PUBLISH="$OUT/publish.sh"
 rm -rf "$APP" "$ZIP" "$DMG" "$NOTES" "$VERIFY" "$OUT/SHA256SUMS.txt" "$APPCAST" "$PUBLISH"
 WORK="$(mktemp -d)"
 MNT="$WORK/mnt"
@@ -286,34 +286,60 @@ python3 -I scripts/sparkle_appcast.py --in "$APPCAST_IN" --out "$APPCAST" \
     --ed-signature "$ED_SIG" --length "$ED_LEN" --min-os "$MIN_OS" \
     --notes-url "https://github.com/$REPO_SLUG/releases/tag/$TAG" ${NOTES_ARGS[@]+"${NOTES_ARGS[@]}"}
 xmllint --noout "$APPCAST" || die "appcast.xml is not well-formed"
+# The feed itself is EdDSA-signed (SURequireSignedFeed in macos/Info.plist): sign_update embeds the
+# signature in appcast.xml. Any edit after this line invalidates it: re-run the script instead.
+"$SPARKLE_DIR/bin/sign_update" "$APPCAST" >/dev/null || die "sign_update could not sign appcast.xml"
+"$SPARKLE_DIR/bin/sign_update" --verify "$APPCAST" >/dev/null || die "the appcast signature does not verify"
+grep -q 'sparkle-signatures' "$APPCAST" || die "no embedded signature in appcast.xml"
 CHANNEL_NOTE=""
 [[ "$VERSION" == *-* ]] && CHANNEL_NOTE=", channel beta"
 echo "   appcast.xml: $VERSION (build $BUILD$CHANNEL_NOTE) -> $DOWNLOAD_BASE$(basename "$ZIP")"
 
 ( cd "$OUT" && shasum -a 256 "$(basename "$DMG")" "$(basename "$ZIP")" appcast.xml > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
-# Publishing commands (printed, never run). The release must hold the exact .zip signed above before
-# the appcast that points at it goes live.
+# Publishing script (written and printed, never run here): the owner runs `bash publish.sh`.
+# The release must hold the exact .zip signed above before the appcast that points at it goes live,
+# so the script checks the served .zip first. Written for bash (not zsh): run it with bash.
 PRERELEASE_FLAG=""
-[[ "$VERSION" == *-* ]] && PRERELEASE_FLAG=" --prerelease"
+[[ "$VERSION" == *-* ]] && PRERELEASE_FLAG="--prerelease"
 ZIP_SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
+ZIP_URL="$DOWNLOAD_BASE$(basename "$ZIP")"
 {
-    echo "# 1. Release files. If CI already created the release for $TAG (tag push), replace its unsigned .dmg:"
-    echo "gh release upload $TAG -R $REPO_SLUG --clobber '$DMG' '$ZIP'"
-    echo "#    or, if the release does not exist yet:"
-    echo "#    gh release create $TAG -R $REPO_SLUG --verify-tag$PRERELEASE_FLAG --title 'VisKey $VERSION' --generate-notes '$DMG' '$ZIP'"
-    echo "# 2. The served archive must be byte-identical (Sparkle checks the EdDSA signature over it):"
-    echo "curl -fsSL '$DOWNLOAD_BASE$(basename "$ZIP")' | shasum -a 256   # expect $ZIP_SHA"
-    echo "# 3. Publish the appcast on the 'appcast' branch ($FEED_URL):"
-    echo "sha=\"\$(gh api 'repos/$REPO_SLUG/contents/appcast.xml?ref=appcast' -q .sha 2>/dev/null)\" || sha=''"
-    echo "gh api -X PUT 'repos/$REPO_SLUG/contents/appcast.xml' -f branch=appcast \\"
-    echo "    -f message='appcast: VisKey $VERSION (build $BUILD)' -f content=\"\$(base64 -i '$APPCAST')\" \${sha:+-f sha=\"\$sha\"}"
-    echo "#    (first release only: the 'appcast' branch must exist; see VISKEY_BUILD_GUIDE.md section 3.6)"
-    echo "# 4. Check: curl -fsSL '$FEED_URL' | grep -c '<item>'   (raw.githubusercontent.com caches ~5 min)"
+    echo "#!/usr/bin/env bash"
+    echo "# Publish VisKey $VERSION (build $BUILD) for macOS: release files, then the signed appcast."
+    echo "# Run: bash $(printf '%q' "$PUBLISH")"
+    echo "set -euo pipefail"
+    echo "REPO=$REPO_SLUG TAG=$TAG"
+    echo "DMG=$(printf '%q' "$DMG")"
+    echo "ZIP=$(printf '%q' "$ZIP")"
+    echo "APPCAST=$(printf '%q' "$APPCAST")"
+    echo ""
+    echo "# 1. Release files. CI creates the pre-release on the tag push; replace its unsigned .dmg."
+    echo "if gh release view \"\$TAG\" -R \"\$REPO\" >/dev/null 2>&1; then"
+    echo "    gh release upload \"\$TAG\" -R \"\$REPO\" --clobber \"\$DMG\" \"\$ZIP\""
+    echo "else"
+    echo "    gh release create \"\$TAG\" -R \"\$REPO\" --verify-tag $PRERELEASE_FLAG --title \"VisKey $VERSION\" --generate-notes \"\$DMG\" \"\$ZIP\""
+    echo "fi"
+    echo ""
+    echo "# 2. The served archive must be byte-identical: Sparkle checks the EdDSA signature over it."
+    echo "got=\"\$(curl -fsSL $(printf '%q' "$ZIP_URL") | shasum -a 256 | cut -d' ' -f1)\""
+    echo "[[ \"\$got\" == $ZIP_SHA ]] || { echo \"served .zip has SHA-256 \$got, expected $ZIP_SHA: appcast NOT published\" >&2; exit 1; }"
+    echo ""
+    echo "# 3. Signed appcast on the 'appcast' branch (ruleset 'protect-appcast': owner only, no force-push)."
+    echo "args=(-X PUT \"repos/\$REPO/contents/appcast.xml\" -f branch=appcast"
+    echo "      -f message=\"appcast: VisKey $VERSION (build $BUILD)\" -f content=\"\$(base64 -i \"\$APPCAST\")\")"
+    echo "if sha=\"\$(gh api \"repos/\$REPO/contents/appcast.xml?ref=appcast\" -q .sha 2>/dev/null)\" && [[ -n \"\$sha\" ]]; then"
+    echo "    args+=(-f sha=\"\$sha\")"
+    echo "fi"
+    echo "gh api \"\${args[@]}\" -q .commit.html_url"
+    echo ""
+    echo "# 4. Check (raw.githubusercontent.com caches about 5 minutes)."
+    echo "echo \"published; check in a few minutes: curl -fsSL $FEED_URL | grep -c '<item>'\""
 } > "$PUBLISH"
+bash -n "$PUBLISH" || die "generated $PUBLISH is not valid bash"
 
 echo "==> Done: $OUT"
 cat "$NOTES"
 echo "Nothing was uploaded. Test the .dmg on a clean Mac before publishing it."
-echo "To publish (also saved in $PUBLISH):"
+echo "To publish, review and run: bash $PUBLISH"
 cat "$PUBLISH"

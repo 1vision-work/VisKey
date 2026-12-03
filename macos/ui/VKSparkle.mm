@@ -79,12 +79,13 @@ static NSString *const kVKBetaChannelKey = @"VKUpdateBetaChannel";
     [self.controller checkForUpdates:nil];
 }
 
-- (void)recordCheckWithResult:(nullable VKUpdateResult *)result {
+/// A completed check (feed loaded and verified): "Lần kiểm tra cuối" + the About page status.
+- (void)recordCheckWithResult:(VKUpdateResult *)result {
     VKModel *m = self.model;
     if (!m) return;
     NSDate *last = self.controller.updater.lastUpdateCheckDate;
     m.lastUpdateCheck = last ? last.timeIntervalSince1970 : [NSDate date].timeIntervalSince1970;
-    if (result) m.lastUpdateResult = result;
+    m.lastUpdateResult = result;
     [m saveUpdateState];
     [m notifyUpdateStateChanged];
 }
@@ -117,10 +118,16 @@ static NSString *const kVKBetaChannelKey = @"VKUpdateBetaChannel";
 
 - (void)updater:(SPUUpdater *)updater didAbortWithError:(NSError *)error {
     NSLog(@"[VisKey] Sparkle update aborted: %@", error.localizedDescription);
-}
-
-- (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)updateCheck error:(nullable NSError *)error {
-    [self recordCheckWithResult:nil];
+    // The feed could not be loaded or verified (network, or an unsigned/tampered appcast): show the
+    // error on the About page but keep the last successful check time. Other aborts (download
+    // cancelled, translocated app, ...) are shown by Sparkle itself and change nothing here.
+    // Codes from <Sparkle/SUErrors.h>: SUAppcastParseError 1000, SUAppcastError 1002.
+    BOOL feedFailed = [error.domain isEqualToString:@"SUSparkleErrorDomain"] && (error.code == 1000 || error.code == 1002);
+    VKModel *m = self.model;
+    if (!m || !feedFailed) return;
+    m.lastUpdateResult = [VKUpdateResult resultWithStatus:VKUpdateStatusNetworkError currentVersion:[m versionString]
+                                            latestVersion:nil releaseURL:nil httpCode:0];
+    [m notifyUpdateStateChanged];
 }
 
 #pragma mark SPUStandardUserDriverDelegate (gentle reminders: VisKey is a menu bar app)

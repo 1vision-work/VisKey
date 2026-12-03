@@ -148,7 +148,11 @@ jobs:
     name: macOS
     runs-on: macos-15
     steps:
+      # Full history: CFBundleVersion is the commit count (scripts/viskey_version.sh --build), the
+      # number Sparkle orders updates by; a shallow clone would give 1.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: C++ engine tests (clang++)
         run: |
@@ -190,7 +194,13 @@ jobs:
           test -s "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"
           /usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist" | grep -q '^https://'
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" | grep -Eq '^[1-9][0-9]*$'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$(git rev-list --count HEAD)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SURequireSignedFeed' "$app/Contents/Info.plist")" = true
+
+      # Sparkle 2 with SURequireSignedFeed: a signed feed is accepted; tampered, wrongly signed and
+      # unsigned feeds (also the empty one first published) are rejected. Throwaway key, local server.
+      - name: Sparkle signed-feed test
+        run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" VISKEY_REQUIRE_FEED_TEST=1 bash tests/test_sparkle_feed.sh
           dmg="VisKey-$ver-macOS.dmg"
           test -f "$dmg"
           hdiutil imageinfo "$dmg" >/dev/null
@@ -271,4 +281,4 @@ jobs:
 
             Windows files are attached by a separate workflow and may appear a few minutes later.
 
-            **Code signing & privacy:** [Code signing policy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/CODE_SIGNING_POLICY.md) (SignPath Foundation application pending; this release is not signed) · [Privacy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/PRIVACY.md) (the only network request is the optional GitHub update check).
+            **Code signing & privacy:** [Code signing policy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/CODE_SIGNING_POLICY.md) (SignPath Foundation application pending; this release is not signed) · [Privacy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/PRIVACY.md) (network use: only the optional update check on GitHub; on macOS that is the Sparkle feed, plus the update download when you choose to install it).

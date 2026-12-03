@@ -58,6 +58,16 @@ class AppcastTest(unittest.TestCase):
         self.assertEqual(root.find("channel").findtext("description"), "VisKey macOS updates")
         self.assertEqual([i.findtext(SP + "version") for i in self.items()], ["70"])
 
+    def test_previous_feed_signature_is_dropped(self):
+        # The published feed carries sign_update's embedded signature; the new feed is re-signed.
+        self.add("1.1.0-beta.6", 70)
+        with open(self.feed, "a", encoding="utf-8") as f:
+            f.write("<!-- sparkle-signatures:\nedSignature: c2ln\nlength: 1\n-->\n")
+        self.add("1.1.0-beta.7", 71)
+        with open(self.feed, encoding="utf-8") as f:
+            self.assertNotIn("sparkle-signatures", f.read())
+        self.assertEqual([i.findtext(SP + "version") for i in self.items()], ["71", "70"])
+
     def test_stable_has_no_channel_and_order_newest_first(self):
         self.add("1.1.0-beta.6", 70)
         self.add("1.1.0", 80)

@@ -101,7 +101,18 @@ if(APPLE)
         target_compile_options(VisKey PRIVATE "-F${VISKEY_SPARKLE_DIR}")
         add_custom_command(TARGET VisKey POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework"
             COMMAND ditto "${VISKEY_SPARKLE_DIR}/Sparkle.framework" "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework"
+            # Same layout as scripts/build_macos_installer.sh: no XPC services (not sandboxed), no headers.
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/XPCServices"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Headers"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/PrivateHeaders"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Modules"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Versions/B/Headers"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Versions/B/PrivateHeaders"
+                "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework/Versions/B/Modules"
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Resources/THIRD_PARTY_NOTICES.md"
             VERBATIM)
     endif()

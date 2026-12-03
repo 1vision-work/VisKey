@@ -152,9 +152,9 @@ Trên macOS 12 trở lên, VisKey tự cập nhật bằng [Sparkle 2](https://s
 | | |
 | :--- | :--- |
 | `scripts/fetch_sparkle.sh` | Tải Sparkle **2.10.1** (ghim phiên bản + SHA-256) vào `.deps/` (không commit). `build_macos_installer.sh` nhúng `Sparkle.framework` vào `Contents/Frameworks` (bỏ XPC services vì app không sandbox, theo tài liệu Sparkle). App nạp framework lúc chạy (`NSBundle`), không link trực tiếp. `VISKEY_NO_SPARKLE=1` để build không có Sparkle. |
-| `macos/Info.plist` | `SUFeedURL`, `SUPublicEDKey` (khóa **công khai**), `SUEnableAutomaticChecks`, `SUScheduledCheckInterval` = 86400, `SUVerifyUpdateBeforeExtraction`. |
+| `macos/Info.plist` | `SUFeedURL`, `SUPublicEDKey` (khóa **công khai**), `SUEnableAutomaticChecks`, `SUScheduledCheckInterval` = 86400, `SUVerifyUpdateBeforeExtraction`, `SURequireSignedFeed` (appcast phải có chữ ký EdDSA). |
 | `CFBundleVersion` | Số build nguyên tăng dần (`scripts/viskey_version.sh --build` = số commit, hoặc `VISKEY_BUILD_NUMBER`). Sparkle so sánh **số này**, không so sánh `1.1.0-beta.6` (bộ so sánh của Sparkle bỏ qua hậu tố pre-release). Phiên bản hiển thị vẫn là `CFBundleShortVersionString`. |
-| Appcast | `appcast.xml` trên nhánh **`appcast`** (nhánh mồ côi, chỉ chứa file này), phục vụ qua `https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml`. |
+| Appcast | `appcast.xml` trên nhánh **`appcast`** (nhánh mồ côi, chỉ chứa file này), phục vụ qua `https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml`. Bản thân file được ký EdDSA (chữ ký nằm trong comment `sparkle-signatures` ở cuối file): sửa tay là hỏng chữ ký, app sẽ từ chối feed. Nhánh được bảo vệ bằng ruleset **`protect-appcast`** (id 28679117): không xóa, không force-push, chỉ admin repo (chủ repo) được cập nhật. |
 | Kênh beta | Bản có dấu `-` (vd. `1.1.0-beta.6`) được ghi `<sparkle:channel>beta</sparkle:channel>`. Bản đang chạy là pre-release thì nhận cả kênh beta; bản ổn định chỉ nhận bản ổn định (trừ khi `defaults write org.viskey.inputmethod VKUpdateBetaChannel -bool YES`). |
 
 **Vì sao appcast nằm ở nhánh `appcast` mà không dùng `releases/latest/download/appcast.xml`:** URL "latest" của GitHub bỏ qua pre-release (hiện mọi bản VisKey đều là pre-release, nên URL đó trả 404), và mỗi release lại phải mang một bản appcast đầy đủ. Một file trên nhánh riêng có URL cố định, giữ được nhiều bản và cả kênh beta trong cùng một feed, cập nhật bằng một lệnh `gh api`, không cần bật GitHub Pages. Nhánh này không có code nên không ảnh hưởng `master`. (raw.githubusercontent.com cache khoảng 5 phút.)
@@ -166,11 +166,11 @@ bash scripts/fetch_sparkle.sh                      # in ra .deps/sparkle-2.10.1
 ```
 Khóa riêng nằm trong **login keychain** (mục "Private key for signing Sparkle updates"), **không bao giờ** được commit, in ra hay gửi lên CI. Khóa công khai trong `macos/Info.plist` phải khớp với `generate_keys -p` (script phát hành kiểm tra điều này). Hãy sao lưu khóa riêng ở nơi an toàn (ví dụ trình quản lý mật khẩu, bằng `generate_keys -x <file>` rồi xóa file): **mất khóa này thì các bản đã cài không nhận được cập nhật nữa** (phải phát hành bản mới có khóa mới bằng tay).
 
-**Tạo nhánh `appcast` (chỉ lần đầu):**
+**Nhánh `appcast`:** đã được tạo với một feed rỗng (có `<channel>`, chưa có `<item>`) và **chưa ký**. App có `SURequireSignedFeed` sẽ từ chối feed đó một cách êm: lần kiểm tra nền chỉ ghi log, bấm *Kiểm tra cập nhật…* thì Sparkle báo lỗi và trang *Giới thiệu* hiện "Không kiểm tra được cập nhật" (đã kiểm chứng bằng `tests/test_sparkle_feed.sh`). Lần phát hành đầu tiên thay nó bằng feed đã ký. Nếu cần tạo lại nhánh:
 ```bash
 git switch --orphan appcast
 git rm -rf --quiet . && git clean -fdq
-cp dist/macos-signed/<phiên bản>/appcast.xml .
+cp dist/macos-signed/<phiên bản>/appcast.xml .      # file đã ký do script tạo, không sửa tay
 git add appcast.xml && git commit -m "appcast: VisKey <phiên bản>"
 git push origin appcast && git switch master
 ```
@@ -178,10 +178,13 @@ git push origin appcast && git switch master
 **Mỗi lần phát hành:** chạy `./scripts/release_macos_signed.sh` như mục 3.5 (clone đầy đủ, không shallow). Ngoài `.dmg`/`.zip`, script còn:
 1. Kiểm tra `Sparkle.framework` (Autoupdate, Updater.app, framework) được ký Developer ID, hardened runtime, timestamp, không entitlements; không có XPC services.
 2. Ký `VisKey-<phiên bản>-macOS.zip` bằng `sign_update` (khóa trong keychain), tự kiểm tra lại chữ ký.
-3. Tải appcast đang phát hành (hoặc `--appcast FILE`), thêm/thay mục của phiên bản này (`sparkle:version` = số build, `shortVersionString`, `minimumSystemVersion`, `fullReleaseNotesLink` = trang release, `channel` beta nếu là pre-release, ghi chú Markdown từ `--notes FILE` nếu có) và ghi `appcast.xml`. Script từ chối nếu số build không lớn hơn mọi bản đã có trong feed.
-4. **Không tải gì lên**: in ra (và lưu `publish.txt`) đúng các lệnh `gh` để chủ repo chạy: tải `.dmg` + `.zip` lên release của tag (thay bản `.dmg` chưa ký do CI tạo), kiểm tra SHA-256 của `.zip` đã tải lên, rồi cập nhật `appcast.xml` trên nhánh `appcast` qua `gh api -X PUT .../contents/appcast.xml`.
+3. Tải appcast đang phát hành (hoặc `--appcast FILE`; chữ ký cũ trong file bị bỏ), thêm/thay mục của phiên bản này (`sparkle:version` = số build, `shortVersionString`, `minimumSystemVersion`, `fullReleaseNotesLink` = trang release, `channel` beta nếu là pre-release, ghi chú Markdown từ `--notes FILE` nếu có) và ghi `appcast.xml`. Script từ chối nếu số build không lớn hơn mọi bản đã có trong feed.
+4. Ký **chính file `appcast.xml`** bằng `sign_update` (chữ ký nhúng vào file) và kiểm tra lại (`sign_update --verify`).
+5. **Không tải gì lên**: ghi `publish.sh` (script bash, in ra màn hình) để chủ repo xem lại rồi chạy `bash publish.sh`: tải `.dmg` + `.zip` lên release của tag (thay bản `.dmg` chưa ký do CI tạo, hoặc tạo release nếu chưa có), kiểm tra SHA-256 của `.zip` đã tải lên (sai thì dừng, không đẩy appcast), rồi cập nhật `appcast.xml` trên nhánh `appcast` qua `gh api -X PUT .../contents/appcast.xml`. Chạy bằng `bash`, không phải `zsh`.
 
-Thứ tự quan trọng: `.zip` phải có trên release **trước** khi đẩy appcast trỏ tới nó, và `.zip` phải giữ nguyên từng byte (chữ ký EdDSA tính trên file đó).
+Thứ tự quan trọng: `.zip` phải có trên release **trước** khi đẩy appcast trỏ tới nó, và cả `.zip` lẫn `appcast.xml` phải giữ nguyên từng byte (chữ ký EdDSA tính trên đúng các file đó).
+
+**Kiểm thử tự động:** `bash tests/test_sparkle_feed.sh` (chạy trong CI macOS) dựng một app thử nhỏ với Sparkle 2.10.1 và khóa tạm (openssl, không đụng keychain), rồi kiểm tra: feed đã ký có bản mới → tìm thấy; feed bị sửa sau khi ký, ký bằng khóa khác, không ký (kể cả feed rỗng) → bị từ chối; feed rỗng đã ký hoặc chỉ có bản cũ → không có cập nhật.
 
 **Quyền Accessibility sau khi cập nhật:** TCC gắn quyền với *designated requirement* của chữ ký (bundle ID + Team ID của Developer ID), không với từng bản build, nên bản cập nhật ký cùng Developer ID **giữ nguyên quyền**, không phải cấp lại. Chỉ khi chuyển từ bản ad-hoc/CI sang bản Developer ID (hoặc đổi Team ID) thì phải cấp lại một lần.
 

@@ -37,7 +37,7 @@ instead of the request above:
 
 | | |
 | :--- | :--- |
-| **Feed** | `GET https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml` (HTTPS only; `SUFeedURL` in `macos/Info.plist`) |
+| **Feed** | `GET https://raw.githubusercontent.com/1vision-work/VisKey/appcast/appcast.xml` (HTTPS only; `SUFeedURL` in `macos/Info.plist`). The feed itself carries an EdDSA signature; an unsigned or altered feed is rejected (`SURequireSignedFeed`) |
 | **Request headers** | Sparkle's `User-Agent` (`VisKey/<version> Sparkle/<version>`) |
 | **Not sent** | Sparkle's optional system profile is off (no OS/CPU/language report), no cookies, no identifiers, no typed text or settings |
 | **Download** | Only after you click *Install Update* (or opted in to automatic updates): the `.zip` attached to the GitHub release, checked against the EdDSA public key built into the app (`SUPublicEDKey`) and Apple's code signature before it replaces VisKey.app |

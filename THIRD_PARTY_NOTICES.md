@@ -6,7 +6,7 @@ copied into the macOS app as `VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.
 
 | Component | Version | Used in | License |
 | :--- | :--- | :--- | :--- |
-| [Sparkle](https://sparkle-project.org) (`Sparkle.framework`) | 2.10.1 (`scripts/fetch_sparkle.sh`) | macOS app: in-app updates | MIT. Its "External licenses" section covers bsdiff/bspatch (BSD-2-Clause, Colin Percival), sais-lite (MIT, Yuta Mori), Ed25519 (zlib, Orson Peters) and `SUSignatureVerifier.m` (BSD, Mark Hamlin); full text below |
+| [Sparkle](https://sparkle-project.org) (`Sparkle.framework`) | 2.10.1 (`scripts/fetch_sparkle.sh`) | macOS app: in-app updates | MIT. Its "External licenses" section covers bsdiff/bspatch (BSD-2-Clause, Colin Percival), sais-lite (MIT, Yuta Mori), Ed25519 (zlib, Orson Peters) and `SUSignatureVerifier.m` (BSD-2-Clause, Mark Hamlin); full text below |
 
 The Windows and Linux builds include no third-party components.
 
