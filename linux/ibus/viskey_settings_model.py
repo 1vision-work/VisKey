@@ -482,7 +482,8 @@ def evaluate_releases(current: str, releases) -> UpdateResult:
     # Highest SemVer precedence among the non-draft releases returned; API order is not trusted.
     best = None
     for rel in releases:
-        if not isinstance(rel, dict) or rel.get("draft"):
+        # Only the JSON literal true marks a draft (not "true" or 1), as on macOS and Windows.
+        if not isinstance(rel, dict) or rel.get("draft") is True:
             continue
         tag = rel.get("tag_name") or rel.get("name")
         ver = parse_semver(tag)
@@ -536,8 +537,19 @@ AUTO_CHECK_INTERVAL = 24 * 3600      # never more often than this since the last
 AUTO_CHECK_TICK = 3 * 3600           # how often a running settings app re-evaluates
 
 
+# Version of the update_check.json layout. Files without it come from builds before the SemVer
+# fix, which saved versions with the pre-release suffix cut off ("1.1.0" for 1.1.0-beta.6). Under
+# SemVer that ranks above every 1.1.0 beta: it would advertise a phantom "1.1.0" to a beta user
+# and mute the notices for later betas. Such a value cannot be told apart from a real 1.1.0, so
+# the version fields of an old file are dropped once (the throttle stamp is kept); the worst case
+# is one repeated notice.
+UPDATE_STATE_FORMAT = 2
+_LEGACY_VERSION_KEYS = ("latest_version", "latest_url", "last_notified_version")
+
+
 def default_update_state() -> dict:
     return {
+        "format": UPDATE_STATE_FORMAT,
         "last_attempt": 0,             # unix time of the last attempt (success or failure)
         "last_status": "",             # "latest" | "newer" | "error" | ""
         "last_message": "",            # Vietnamese error text for "error"
@@ -563,6 +575,12 @@ def load_update_state(path: str = UPDATE_STATE_PATH) -> dict:
                 state[key] = int(value)
         elif isinstance(value, str):
             state[key] = value
+    if data.get("format") != UPDATE_STATE_FORMAT:
+        state["format"] = UPDATE_STATE_FORMAT
+        for key in _LEGACY_VERSION_KEYS:
+            state[key] = ""
+        if state["last_status"] == "newer":
+            state["last_status"] = ""
     return state
 
 

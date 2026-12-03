@@ -248,8 +248,8 @@ class SharedCheckTests(unittest.TestCase):
         self.assertEqual(model.load_update_state(self.path), model.default_update_state())
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"last_attempt": "x", "latest_version": 3, "last_notified_version": "1.1.0",
-                       "extra": 1}, f)
+            json.dump({"format": model.UPDATE_STATE_FORMAT, "last_attempt": "x", "latest_version": 3,
+                       "last_notified_version": "1.1.0", "extra": 1}, f)
         state = model.load_update_state(self.path)
         self.assertEqual(state["last_attempt"], 0)
         self.assertEqual(state["latest_version"], "")
@@ -258,6 +258,49 @@ class SharedCheckTests(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as f:
             f.write("[1, 2")
         self.assertEqual(model.load_update_state(self.path), model.default_update_state())
+
+    def test_legacy_state_with_stripped_versions_is_migrated(self):
+        # Written by a build before the SemVer fix: the beta user was told about 1.1.0-beta.6,
+        # which that build stored as "1.1.0".
+        legacy = {"last_attempt": NOW, "last_status": "newer", "last_message": "",
+                  "latest_version": "1.1.0", "latest_url": "https://example.invalid/old",
+                  "last_notified_version": "1.1.0"}
+        current = "1.1.0-beta.6"
+        # The bug the migration avoids: (a) a phantom "1.1.0 available" until a check succeeds,
+        # (b) the notice for beta.7 is muted until 1.1.0 final.
+        self.assertEqual(model.known_newer_version(legacy, current)[0], "1.1.0")
+        stale = dict(legacy, latest_version="1.1.0-beta.7")
+        self.assertIsNone(model.version_to_notify(stale, current))
+
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(legacy, f)
+        state = model.load_update_state(self.path)
+        self.assertEqual(state["format"], model.UPDATE_STATE_FORMAT)
+        self.assertEqual(state["last_attempt"], NOW)            # 24 h throttle unaffected
+        self.assertEqual((state["latest_version"], state["latest_url"], state["last_notified_version"],
+                          state["last_status"]), ("", "", "", ""))
+        self.assertIsNone(model.known_newer_version(state, current))                    # (a)
+        found = model.record_update_result(
+            state, model.UpdateResult("newer", version="1.1.0-beta.7", url="https://example.invalid/b7"))
+        self.assertEqual(model.version_to_notify(found, current), "1.1.0-beta.7")      # (b)
+
+        # Migrated once: a state saved by this build keeps a genuine "1.1.0" notice.
+        model.save_update_state(dict(found, last_notified_version="1.1.0", latest_version="1.1.0"),
+                                self.path)
+        again = model.load_update_state(self.path)
+        self.assertEqual((again["latest_version"], again["last_notified_version"]), ("1.1.0", "1.1.0"))
+        self.assertIsNone(model.version_to_notify(again, current))
+
+    def test_draft_is_only_the_literal_true(self):
+        def pick(draft):
+            return model.evaluate_releases("0.1.0", [{"tag_name": "v1.0.0"},
+                                                     {"tag_name": "v2.0.0", "draft": draft}]).version
+        self.assertEqual(pick(True), "1.0.0")
+        self.assertEqual(pick(False), "2.0.0")
+        self.assertEqual(pick("true"), "2.0.0")
+        self.assertEqual(pick("false"), "2.0.0")
+        self.assertEqual(pick(1), "2.0.0")
 
     def test_state_lives_outside_the_engine_config(self):
         self.assertNotEqual(os.path.dirname(model.UPDATE_STATE_PATH), model.CONFIG_DIR)

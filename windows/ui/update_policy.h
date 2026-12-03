@@ -13,6 +13,15 @@ namespace update {
 
 constexpr int64_t kAutoCheckIntervalSec = 24 * 60 * 60;  // at most one automatic check per day
 
+// Registry value (under HKCU, Software\VisKey) holding the last announced version. Builds before
+// the SemVer fix stored it as kLegacyLastNotifiedValue with the pre-release suffix cut off
+// ("1.1.0" for 1.1.0-beta.6). Under SemVer that ranks above every 1.1.0 beta, so it would
+// advertise a phantom "1.1.0" to a beta user and mute the alerts for later betas. Such a value
+// cannot be told apart from a real 1.1.0, so the legacy value is ignored (and deleted on the next
+// save): the worst case is one repeated notice.
+constexpr const wchar_t* kLastNotifiedValue = L"LastNotifiedVersion2";
+constexpr const wchar_t* kLegacyLastNotifiedValue = L"LastNotifiedVersion";
+
 // A release version in SemVer 2.0 form: "1.2.3", "1.2.3-beta.5", "v1.2.3+build.7". A leading
 // "v"/"V" and surrounding spaces are ignored; "1" and "1.2" read as "1.0.0" / "1.2.0". Numbers are
 // kept as digit strings, so arbitrarily long ones compare correctly. Same rules as macOS
@@ -129,12 +138,14 @@ inline std::wstring FormatVersion(const Version& v) {
     return std::wstring(s.begin(), s.end());
 }
 
-// Highest-precedence non-draft release in the body of GET /repos/.../releases. API order is not
+// Highest-precedence non-draft release in the body of GET /repos/.../releases (a JSON array). API order is not
 // trusted. Pre-releases count (VisKey publishes its builds as GitHub pre-releases).
 // A tiny scanner, not a JSON parser: it walks the top-level array, tracking strings and nesting,
 // and reads only the "tag_name" and "draft" keys of each release object (nested objects such as
 // "author" or "assets" are skipped). Returns false if no non-draft tag parses as a version.
 inline bool PickLatestRelease(const std::string& body, std::wstring& tag, std::wstring& latest) {
+    size_t first = body.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || body[first] != '[') return false;  // must be the release array
     bool found = false;
     Version best;
     int depth = 0;
@@ -200,6 +211,7 @@ inline bool PickLatestRelease(const std::string& body, std::wstring& tag, std::w
             if (depth == 2) afterColon = false;
             break;
         case 't':
+            // Only the JSON literal true marks a draft (not "true" or 1), as on macOS and Linux.
             if (depth == 2 && afterColon && key == "draft" && body.compare(i, 4, "true") == 0) isDraft = true;
             break;
         default:

@@ -132,6 +132,40 @@ static void TestPickLatest() {
     CHECK(!PickLatestRelease("[{\"tag_name\":\"v1.0.0\",\"draft\":true}]", tag, latest));
     CHECK(!PickLatestRelease("{\"tag_name\":", tag, latest));  // truncated reply
     CHECK(!PickLatestRelease("{\"message\":\"API rate limit exceeded\"}", tag, latest));
+    // Only a top-level array is a release list, even if an object nests release-like data.
+    CHECK(!PickLatestRelease("{\"items\":[{\"tag_name\":\"v1.0.0\"}]}", tag, latest));
+    CHECK(!PickLatestRelease("x[{\"tag_name\":\"v1.0.0\"}]", tag, latest));
+    CHECK(PickLatestRelease(" \n[{\"tag_name\":\"v1.0.0\"}]", tag, latest));
+    // Only the JSON literal true marks a draft (same rule as macOS and Linux).
+    CHECK(PickLatestRelease("[{\"tag_name\":\"v1.0.0\"},{\"tag_name\":\"v2.0.0\",\"draft\":\"true\"}]", tag, latest));
+    CHECK(latest == L"2.0.0");
+    CHECK(PickLatestRelease("[{\"tag_name\":\"v1.0.0\"},{\"tag_name\":\"v2.0.0\",\"draft\":1}]", tag, latest));
+    CHECK(latest == L"2.0.0");
+    CHECK(PickLatestRelease("[{\"tag_name\":\"v1.0.0\"},{\"tag_name\":\"v2.0.0\",\"draft\":false}]", tag, latest));
+    CHECK(latest == L"2.0.0");
+    CHECK(PickLatestRelease("[{\"tag_name\":\"v1.0.0\"},{\"tag_name\":\"v2.0.0\",\"draft\":true}]", tag, latest));
+    CHECK(latest == L"1.0.0");
+}
+
+// Builds before the SemVer fix saved LastNotifiedVersion with the pre-release suffix cut off:
+// a beta user who was told about 1.1.0-beta.6 has "1.1.0" stored.
+static void TestLegacyNotifiedVersion() {
+    const wchar_t* current = L"1.1.0-beta.6";
+    const wchar_t* legacy = L"1.1.0";
+    // The bug the migration avoids: (a) a phantom "1.1.0 available" until a check succeeds,
+    // (b) the balloon for beta.7 is muted until 1.1.0 final.
+    CHECK(KnownNewerVersion(legacy, current));
+    CHECK(!ShouldNotify(L"1.1.0-beta.7", current, legacy));
+    // So the value moved to a new registry name and the legacy one is never read.
+    CHECK(std::wstring(kLastNotifiedValue) != kLegacyLastNotifiedValue);
+    CHECK(std::wstring(kLegacyLastNotifiedValue) == L"LastNotifiedVersion");
+    std::wstring migrated;  // what the store loads when only the legacy value exists
+    CHECK(!KnownNewerVersion(migrated, current));               // (a) no phantom
+    CHECK(ShouldNotify(L"1.1.0-beta.7", current, migrated));    // (b) beta.7 is announced
+    migrated = L"1.1.0-beta.7";                                 // ...once
+    CHECK(!ShouldNotify(L"1.1.0-beta.7", current, migrated));
+    CHECK(KnownNewerVersion(migrated, current));
+    CHECK(ShouldNotify(L"1.1.0", current, migrated));           // and 1.1.0 final later
 }
 
 static void TestAutoCheckDue() {
@@ -188,6 +222,7 @@ int main() {
     TestPickLatest();
     TestAutoCheckDue();
     TestNotifyOnce();
+    TestLegacyNotifiedVersion();
     std::printf("%d checks, %d failed\n", g_run, g_failed);
     return g_failed ? 1 : 0;
 }

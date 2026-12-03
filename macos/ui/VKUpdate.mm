@@ -84,7 +84,8 @@ static VKUpdateResult *VKParseReleases(NSData *data, NSURLResponse *response, NS
     std::vector<std::string> tags;
     for (id rel in (NSArray *)obj) {
         if (![rel isKindOfClass:[NSDictionary class]]) continue;
-        if ([rel[@"draft"] respondsToSelector:@selector(boolValue)] && [rel[@"draft"] boolValue]) continue;
+        // Only the JSON literal true marks a draft (not "true" or 1), as on Windows and Linux.
+        if (rel[@"draft"] == (__bridge id)kCFBooleanTrue) continue;
         if (![rel[@"tag_name"] isKindOfClass:[NSString class]]) continue;
         [candidates addObject:rel];
         tags.push_back([rel[@"tag_name"] UTF8String] ?: "");

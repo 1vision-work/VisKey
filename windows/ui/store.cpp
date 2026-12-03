@@ -269,7 +269,7 @@ void LoadModel(Model& m) {
         }
         wchar_t ver[64] = {0};
         size = sizeof(ver) - sizeof(wchar_t);
-        if (RegQueryValueExW(key, L"LastNotifiedVersion", nullptr, &type, reinterpret_cast<LPBYTE>(ver), &size) == ERROR_SUCCESS && type == REG_SZ) {
+        if (RegQueryValueExW(key, update::kLastNotifiedValue, nullptr, &type, reinterpret_cast<LPBYTE>(ver), &size) == ERROR_SUCCESS && type == REG_SZ) {
             m.lastNotifiedVersion = ver;
         }
         RegCloseKey(key);
@@ -408,8 +408,9 @@ void SaveUpdateState(const Model& m) {
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kRoot, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
     ULONGLONG q = (ULONGLONG)std::max<int64_t>(0, m.lastUpdateCheck);
     RegSetValueExW(key, L"LastUpdateCheck", 0, REG_QWORD, reinterpret_cast<const BYTE*>(&q), sizeof(q));
-    if (m.lastNotifiedVersion.empty()) RegDeleteValueW(key, L"LastNotifiedVersion");
-    else WriteString(key, L"LastNotifiedVersion", m.lastNotifiedVersion);
+    RegDeleteValueW(key, update::kLegacyLastNotifiedValue);  // see update_policy.h
+    if (m.lastNotifiedVersion.empty()) RegDeleteValueW(key, update::kLastNotifiedValue);
+    else WriteString(key, update::kLastNotifiedValue, m.lastNotifiedVersion);
     RegCloseKey(key);
 }
 
