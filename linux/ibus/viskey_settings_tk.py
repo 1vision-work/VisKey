@@ -166,7 +166,7 @@ class VisKeySettingsApp:
         state = dict(self.update_state)
 
         def worker():
-            box["done"] = model.run_update_check(VERSION, state)
+            box["done"] = model.run_update_check_guarded(VERSION, state)
 
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
@@ -175,7 +175,9 @@ class VisKeySettingsApp:
             if thread.is_alive():
                 self.root.after(200, poll)
                 return
-            result, self.update_state = box["done"]
+            # no result only if the thread died of a BaseException: still re-enable the button
+            result, self.update_state = box.get("done") or (
+                model.UpdateResult("error", message=model.UPDATE_CHECK_ABORTED), state)
             self.update_btn.state(["!disabled"])
             self.update_label.configure(text=model.format_last_check(self.update_state))
             if result.status == "newer":
