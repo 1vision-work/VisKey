@@ -36,7 +36,7 @@ for t in git codesign spctl xcrun ditto hdiutil shasum plutil security clang++; 
     command -v "$t" >/dev/null || die "missing tool: $t (install Xcode Command Line Tools: xcode-select --install)"
 done
 
-# shellcheck source=../macos/release.env
+# shellcheck source=/dev/null
 source macos/release.env
 for v in VISKEY_BUNDLE_ID VISKEY_TEAM_ID VISKEY_SIGN_IDENTITY VISKEY_NOTARY_PROFILE; do
     [[ -n "${!v:-}" ]] || die "$v is empty (macos/release.env)"
