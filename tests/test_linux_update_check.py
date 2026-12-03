@@ -198,6 +198,44 @@ class NotifyOnceTests(unittest.TestCase):
         self.assertEqual(latest["last_message"], "")
 
 
+class UnparsableCurrentVersionTests(unittest.TestCase):
+    """A dev build ("1.0.0-dirty+local" is valid SemVer, but "1.0.0.dirty", "unknown" or "" are not)
+    counts as older than any release, as on macOS and Windows; the check never raises."""
+
+    RELEASES = [{"tag_name": "v1.1.0", "html_url": "https://example.invalid/r"}]
+    BAD = ["", "unknown", "1.0.0.dirty", "dev-local", None]
+
+    def test_is_newer_version(self):
+        for current in self.BAD:
+            self.assertTrue(model.is_newer_version("1.0.0", current), repr(current))
+        self.assertFalse(model.is_newer_version("garbage", "1.0.0"))
+        self.assertFalse(model.is_newer_version("garbage", "unknown"))
+        self.assertTrue(model.is_newer_version("1.1.0", "1.0.0"))
+        self.assertFalse(model.is_newer_version("1.0.0", "1.0.0"))
+
+    def test_evaluate_releases_reports_newer(self):
+        for current in self.BAD:
+            r = model.evaluate_releases(current, self.RELEASES)
+            self.assertEqual((r.status, r.version, r.url),
+                             ("newer", "1.1.0", "https://example.invalid/r"), repr(current))
+        # a valid pre-release/build-metadata dev string still compares normally
+        self.assertEqual(model.evaluate_releases("1.1.0-dirty+local", self.RELEASES).status, "newer")
+        self.assertEqual(model.evaluate_releases("1.1.0+local", self.RELEASES).status, "latest")
+
+    def test_shared_check_and_ui_helpers_agree(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "update_state.json")
+            result, state = model.run_update_check(
+                "unknown", model.default_update_state(), state_path=path, now=NOW,
+                check=lambda v: model.check_for_update(v, fetch=lambda _v: self.RELEASES))
+        self.assertEqual(result.status, "newer")
+        self.assertEqual(model.known_newer_version(state, "unknown"), ("1.1.0", "https://example.invalid/r"))
+        self.assertEqual(model.version_to_notify(state, ""), "1.1.0")
+        state["last_notified_version"] = "1.1.0"
+        self.assertIsNone(model.version_to_notify(state, ""))
+        self.assertIn("1.1.0", model.format_last_check(state, now=NOW))
+
+
 class SharedCheckTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
