@@ -20,6 +20,102 @@ DAY = 24 * 3600
 NOW = 1_800_000_000
 
 
+# Version precedence (SemVer 2.0). Same tables as tests/test_update_policy.cpp (macOS) and
+# windows/tests/test_update_policy.cpp: keep the three in sync.
+COMPARE_CASES = [
+    ("1.1.0-beta.5", "1.1.0-beta.6", -1),
+    ("1.1.0-beta.6", "1.1.0-rc.1", -1),
+    ("1.1.0-rc.1", "1.1.0", -1),
+    ("1.1.0", "1.1.1", -1),
+    ("1.1.0-beta.9", "1.1.0-beta.10", -1),
+    ("1.1.0-alpha", "1.1.0-alpha.1", -1),
+    ("1.1.0-alpha.1", "1.1.0-alpha.beta", -1),
+    ("1.1.0-alpha.beta", "1.1.0-beta", -1),
+    ("1.1.0-beta", "1.1.0-beta.2", -1),
+    ("1.1.0-RC.1", "1.1.0-rc.1", -1),
+    ("1.0.0-beta.99999999999999999998", "1.0.0-beta.99999999999999999999", -1),
+    ("1.9.9", "1.10.0", -1),
+    ("1.99.99", "2.0.0", -1),
+    ("0.9.9", "1.0.0-rc.1", -1),
+    ("v1.1.0-beta.6", "1.1.0-beta.6", 0),
+    ("V1.1.0", "1.1.0", 0),
+    ("1.1.0+build.5", "1.1.0+build.9", 0),
+    ("1.1.0-beta.6+exp.sha.5114f85", "1.1.0-beta.6", 0),
+    ("1.0", "1.0.0", 0),
+    ("1.0.0-beta.01", "1.0.0-beta.1", 0),
+]
+
+PARSE_CASES = [  # (text, canonical form or None when it is not a version)
+    ("v1.2.3", "1.2.3"),
+    ("1.2", "1.2.0"),
+    ("V2", "2.0.0"),
+    (" 1.1.0-beta.5 ", "1.1.0-beta.5"),
+    ("1.1.0-rc.1+build.7", "1.1.0-rc.1"),
+    ("1.1.0+b", "1.1.0"),
+    ("v1.2.0-rc1", "1.2.0-rc1"),
+    ("", None),
+    ("v", None),
+    ("nightly", None),
+    ("latest", None),
+    ("1.2.3.4", None),
+    ("1.x", None),
+    ("1.0-", None),
+    ("1.0.0-beta..1", None),
+    ("1.0.0+", None),
+]
+
+PICK_CASES = [  # (non-draft tags in API order, expected tag or None)
+    (["v1.1.0-beta.5", "v1.1.0-beta.6"], "v1.1.0-beta.6"),   # API order is not trusted
+    (["v1.1.0-beta.10", "v1.1.0-beta.9"], "v1.1.0-beta.10"),
+    (["v1.1.0-rc.1", "v1.1.0", "v1.1.0-beta.6"], "v1.1.0"),
+    (["nightly", "v1.0.0"], "v1.0.0"),
+    (["nightly"], None),
+    ([], None),
+]
+
+
+class VersionPrecedenceTests(unittest.TestCase):
+    def test_compare_table(self):
+        for a, b, expected in COMPARE_CASES:
+            with self.subTest(a=a, b=b):
+                self.assertEqual(model.compare_versions(a, b), expected)
+                self.assertEqual(model.compare_versions(b, a), -expected)
+
+    def test_parse_table(self):
+        for text, canonical in PARSE_CASES:
+            with self.subTest(text=text):
+                self.assertEqual(model.format_version(text), canonical)
+                self.assertEqual(model.parse_semver(text) is None, canonical is None)
+
+    def test_pick_table(self):
+        for tags, expected in PICK_CASES:
+            with self.subTest(tags=tags):
+                releases = [{"tag_name": t, "html_url": "https://example.invalid/" + t} for t in tags]
+                result = model.evaluate_releases("0.0.1", releases)
+                if expected is None:
+                    self.assertEqual(result.status, "error")
+                else:
+                    self.assertEqual(result.status, "newer")
+                    self.assertEqual(result.url, "https://example.invalid/" + expected)
+                    self.assertEqual(result.version, model.format_version(expected))
+
+    def test_beta_user_hears_about_the_next_beta(self):
+        releases = [{"tag_name": "v1.1.0-beta.5"}, {"tag_name": "v1.1.0-beta.6+build.3"},
+                    {"tag_name": "v9.0.0", "draft": True}]
+        result = model.evaluate_releases("1.1.0-beta.5", releases)
+        self.assertEqual((result.status, result.version), ("newer", "1.1.0-beta.6"))
+        self.assertEqual(model.evaluate_releases("1.1.0-beta.6", releases).status, "latest")
+        self.assertEqual(model.evaluate_releases("1.1.0", releases).status, "latest")
+        state = model.record_update_result(model.default_update_state(), result)
+        state["last_notified_version"] = "1.1.0-beta.5"
+        self.assertEqual(model.version_to_notify(state, "1.1.0-beta.5"), "1.1.0-beta.6")
+        state["last_notified_version"] = "1.1.0-beta.6"
+        self.assertIsNone(model.version_to_notify(state, "1.1.0-beta.5"))
+
+    def test_parse_version_keeps_the_numeric_core(self):
+        self.assertEqual(model.parse_version("v1.1.0-beta.6+b"), (1, 1, 0))
+
+
 class SettingTests(unittest.TestCase):
     def test_auto_check_defaults_on_and_is_a_bool_setting(self):
         self.assertIs(model.default_config()["auto_check_updates"], True)
@@ -152,8 +248,8 @@ class SharedCheckTests(unittest.TestCase):
         self.assertEqual(model.load_update_state(self.path), model.default_update_state())
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"last_attempt": "x", "latest_version": 3, "last_notified_version": "1.1.0",
-                       "extra": 1}, f)
+            json.dump({"format": model.UPDATE_STATE_FORMAT, "last_attempt": "x", "latest_version": 3,
+                       "last_notified_version": "1.1.0", "extra": 1}, f)
         state = model.load_update_state(self.path)
         self.assertEqual(state["last_attempt"], 0)
         self.assertEqual(state["latest_version"], "")
@@ -162,6 +258,49 @@ class SharedCheckTests(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as f:
             f.write("[1, 2")
         self.assertEqual(model.load_update_state(self.path), model.default_update_state())
+
+    def test_legacy_state_with_stripped_versions_is_migrated(self):
+        # Written by a build before the SemVer fix: the beta user was told about 1.1.0-beta.6,
+        # which that build stored as "1.1.0".
+        legacy = {"last_attempt": NOW, "last_status": "newer", "last_message": "",
+                  "latest_version": "1.1.0", "latest_url": "https://example.invalid/old",
+                  "last_notified_version": "1.1.0"}
+        current = "1.1.0-beta.6"
+        # The bug the migration avoids: (a) a phantom "1.1.0 available" until a check succeeds,
+        # (b) the notice for beta.7 is muted until 1.1.0 final.
+        self.assertEqual(model.known_newer_version(legacy, current)[0], "1.1.0")
+        stale = dict(legacy, latest_version="1.1.0-beta.7")
+        self.assertIsNone(model.version_to_notify(stale, current))
+
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(legacy, f)
+        state = model.load_update_state(self.path)
+        self.assertEqual(state["format"], model.UPDATE_STATE_FORMAT)
+        self.assertEqual(state["last_attempt"], NOW)            # 24 h throttle unaffected
+        self.assertEqual((state["latest_version"], state["latest_url"], state["last_notified_version"],
+                          state["last_status"]), ("", "", "", ""))
+        self.assertIsNone(model.known_newer_version(state, current))                    # (a)
+        found = model.record_update_result(
+            state, model.UpdateResult("newer", version="1.1.0-beta.7", url="https://example.invalid/b7"))
+        self.assertEqual(model.version_to_notify(found, current), "1.1.0-beta.7")      # (b)
+
+        # Migrated once: a state saved by this build keeps a genuine "1.1.0" notice.
+        model.save_update_state(dict(found, last_notified_version="1.1.0", latest_version="1.1.0"),
+                                self.path)
+        again = model.load_update_state(self.path)
+        self.assertEqual((again["latest_version"], again["last_notified_version"]), ("1.1.0", "1.1.0"))
+        self.assertIsNone(model.version_to_notify(again, current))
+
+    def test_draft_is_only_the_literal_true(self):
+        def pick(draft):
+            return model.evaluate_releases("0.1.0", [{"tag_name": "v1.0.0"},
+                                                     {"tag_name": "v2.0.0", "draft": draft}]).version
+        self.assertEqual(pick(True), "1.0.0")
+        self.assertEqual(pick(False), "2.0.0")
+        self.assertEqual(pick("true"), "2.0.0")
+        self.assertEqual(pick("false"), "2.0.0")
+        self.assertEqual(pick(1), "2.0.0")
 
     def test_state_lives_outside_the_engine_config(self):
         self.assertNotEqual(os.path.dirname(model.UPDATE_STATE_PATH), model.CONFIG_DIR)

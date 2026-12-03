@@ -410,27 +410,59 @@ def pid_alive(pid) -> bool:
 # ---------------------------------------------------------------------------
 # Versions & update check (manual button + optional automatic check, same request)
 # ---------------------------------------------------------------------------
-def parse_version(text):
-    """"v1.2.3" / "1.2" / "1.2.3-beta" -> (1, 2, 3); None if not a version."""
+_SEMVER_RE = re.compile(
+    r"^\s*[vV]?(\d+(?:\.\d+){0,2})"                     # 1 / 1.2 / 1.2.3
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"           # -beta.5 (pre-release)
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\s*$",      # +build.7 (ignored)
+    re.ASCII)
+
+
+def parse_semver(text):
+    """SemVer 2.0: "v1.2.3-beta.5+b7" -> ((1, 2, 3), ("beta", 5)); None if not a version.
+
+    A leading v/V is ignored, a missing minor/patch is 0, build metadata is dropped. Numeric
+    pre-release identifiers become ints. Same rules as macOS and Windows."""
     if not isinstance(text, str):
         return None
-    m = re.match(r"^\s*[vV]?(\d+(?:\.\d+){0,3})(?:[-+].*)?\s*$", text)
+    m = _SEMVER_RE.match(text)
     if not m:
         return None
-    parts = [int(p) for p in m.group(1).split(".")]
-    while len(parts) < 3:
-        parts.append(0)
-    return tuple(parts)
+    core = [int(p) for p in m.group(1).split(".")]
+    while len(core) < 3:
+        core.append(0)
+    pre = tuple(int(i) if i.isdigit() else i for i in m.group(2).split(".")) if m.group(2) else ()
+    return tuple(core), pre
+
+
+def parse_version(text):
+    """"v1.2.3" / "1.2" / "1.2.3-beta" -> (1, 2, 3) (major, minor, patch only); None if not a version."""
+    v = parse_semver(text)
+    return v[0] if v else None
+
+
+def format_version(text):
+    """Canonical text of a version: "v1.2-rc.1+b" -> "1.2.0-rc.1"; None if not a version."""
+    v = parse_semver(text)
+    if v is None:
+        return None
+    s = ".".join(str(p) for p in v[0])
+    return s + ("-" + ".".join(str(i) for i in v[1]) if v[1] else "")
+
+
+def _precedence_key(v):
+    core, pre = v
+    # A release (no pre-release) ranks above all its pre-releases. Identifiers: numeric < text,
+    # numbers compare numerically, text in ASCII order, a shorter prefix ranks lower.
+    return core, (1,) if not pre else (0, tuple((0, i, "") if isinstance(i, int) else (1, 0, i) for i in pre))
 
 
 def compare_versions(a, b) -> int:
-    va, vb = parse_version(a), parse_version(b)
+    """SemVer 2.0 precedence: -1, 0 or 1. 1.1.0-beta.5 < 1.1.0-beta.10 < 1.1.0-rc.1 < 1.1.0."""
+    va, vb = parse_semver(a), parse_semver(b)
     if va is None or vb is None:
         raise ValueError("invalid version")
-    width = max(len(va), len(vb))
-    va = va + (0,) * (width - len(va))
-    vb = vb + (0,) * (width - len(vb))
-    return (va > vb) - (va < vb)
+    ka, kb = _precedence_key(va), _precedence_key(vb)
+    return (ka > kb) - (ka < kb)
 
 
 class UpdateResult:
@@ -447,17 +479,19 @@ class UpdateResult:
 def evaluate_releases(current: str, releases) -> UpdateResult:
     if not isinstance(releases, list):
         return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
+    # Highest SemVer precedence among the non-draft releases returned; API order is not trusted.
     best = None
     for rel in releases:
-        if not isinstance(rel, dict) or rel.get("draft"):
+        # Only the JSON literal true marks a draft (not "true" or 1), as on macOS and Windows.
+        if not isinstance(rel, dict) or rel.get("draft") is True:
             continue
         tag = rel.get("tag_name") or rel.get("name")
-        ver = parse_version(tag)
+        ver = parse_semver(tag)
         if ver is None:
             continue
-        if best is None or ver > best[0]:
+        if best is None or _precedence_key(ver) > best[0]:
             url = rel.get("html_url") or RELEASES_PAGE_URL
-            best = (ver, ".".join(str(p) for p in ver), url)
+            best = (_precedence_key(ver), format_version(tag), url)
     if best is None:
         return UpdateResult("error", message="Chưa có bản phát hành nào")
     if compare_versions(best[1], current) > 0:
@@ -503,8 +537,19 @@ AUTO_CHECK_INTERVAL = 24 * 3600      # never more often than this since the last
 AUTO_CHECK_TICK = 3 * 3600           # how often a running settings app re-evaluates
 
 
+# Version of the update_check.json layout. Files without it come from builds before the SemVer
+# fix, which saved versions with the pre-release suffix cut off ("1.1.0" for 1.1.0-beta.6). Under
+# SemVer that ranks above every 1.1.0 beta: it would advertise a phantom "1.1.0" to a beta user
+# and mute the notices for later betas. Such a value cannot be told apart from a real 1.1.0, so
+# the version fields of an old file are dropped once (the throttle stamp is kept); the worst case
+# is one repeated notice.
+UPDATE_STATE_FORMAT = 2
+_LEGACY_VERSION_KEYS = ("latest_version", "latest_url", "last_notified_version")
+
+
 def default_update_state() -> dict:
     return {
+        "format": UPDATE_STATE_FORMAT,
         "last_attempt": 0,             # unix time of the last attempt (success or failure)
         "last_status": "",             # "latest" | "newer" | "error" | ""
         "last_message": "",            # Vietnamese error text for "error"
@@ -530,6 +575,12 @@ def load_update_state(path: str = UPDATE_STATE_PATH) -> dict:
                 state[key] = int(value)
         elif isinstance(value, str):
             state[key] = value
+    if data.get("format") != UPDATE_STATE_FORMAT:
+        state["format"] = UPDATE_STATE_FORMAT
+        for key in _LEGACY_VERSION_KEYS:
+            state[key] = ""
+        if state["last_status"] == "newer":
+            state["last_status"] = ""
     return state
 
 
