@@ -4,6 +4,7 @@
 
 Run: python3 tests/test_linux_update_check.py
 """
+import contextlib
 import json
 import os
 import sys
@@ -394,53 +395,75 @@ class UnexpectedFailureTests(unittest.TestCase):
             self.assertEqual(result.status, "error", fetch.__name__)
             self.assertEqual(result.message, "Dữ liệu phản hồi không hợp lệ", fetch.__name__)
 
-    def test_any_other_exception_is_an_error_result(self):
-        result = self.check_raising(KeyError("boom"))
+    def test_any_other_exception_is_a_friendly_error_and_logged(self):
+        with self.assertLogs(model.__name__, "WARNING") as logs:
+            result = self.check_raising(KeyError("boom"))
         self.assertEqual(result.status, "error")
-        self.assertIn("KeyError", result.message)
+        self.assertEqual(result.message, model.UPDATE_CHECK_FAILED)
+        self.assertNotIn("KeyError", result.message)  # class name only in the log
+        self.assertIn("KeyError", "\n".join(logs.output))
 
-    def test_guarded_run_never_raises(self):
+    def _with_crashing_run(self, exc, save_first=False):
         orig = model.run_update_check
 
-        def crash(*_args, **_kwargs):
-            raise RuntimeError("boom")
-
-        model.run_update_check = crash
-        try:
-            result, state = model.run_update_check_guarded("1.0.0", {"last_attempt": 5}, self.path)
-        finally:
-            model.run_update_check = orig
-        self.assertEqual(result.status, "error")
-        self.assertIn("RuntimeError", result.message)
-        self.assertEqual(state, {"last_attempt": 5})
-
-    def _with_crashing_run(self, exc):
-        orig = model.run_update_check
-
-        def crash(*_args, **_kwargs):
+        def crash(version, state, state_path=model.UPDATE_STATE_PATH, now=None, **_kwargs):
+            if save_first:  # like the real one: the attempt is on disk before anything fails
+                model.save_update_state(dict(state, last_attempt=now), state_path)
             raise exc
 
         model.run_update_check = crash
         self.addCleanup(setattr, model, "run_update_check", orig)
+
+    def test_guarded_run_never_raises_and_matches_disk(self):
+        self._with_crashing_run(RuntimeError("boom"), save_first=True)
+        old = dict(model.default_update_state(), last_attempt=NOW - 2 * DAY)
+        with self.assertLogs(model.__name__, "WARNING") as logs:
+            result, state = model.run_update_check_guarded("1.0.0", old, self.path, now=NOW)
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+        self.assertEqual((result.status, result.message), ("error", model.UPDATE_CHECK_FAILED))
+        self.assertEqual(state["last_attempt"], NOW)
+        self.assertEqual(state["last_status"], "error")
+        self.assertEqual(model.load_update_state(self.path), state)
+        # the stamp keeps the automatic check throttled
+        self.assertFalse(model.auto_check_due(True, state["last_attempt"], NOW + 60))
 
     def test_gtk_worker_always_reports_back(self):
         import viskey_settings
         for exc in (RuntimeError("boom"), RecursionError(), SystemExit(1)):
             self._with_crashing_run(exc)
             calls = []
+            start = int(time.time())
             try:
-                viskey_settings.update_check_worker({"a": 1}, self.path,
-                                                    lambda r, st: calls.append((r, st)))
+                with self.assertLogs(model.__name__, "WARNING") if isinstance(exc, Exception) \
+                        else contextlib.nullcontext():
+                    viskey_settings.update_check_worker({"a": 1}, self.path,
+                                                        lambda r, st: calls.append((r, st)))
             except BaseException as e:  # a BaseException still propagates, after done()
                 self.assertIs(e, exc)
             self.assertEqual(len(calls), 1, exc)
-            self.assertEqual(calls[0][0].status, "error")
-            self.assertEqual(calls[0][1], {"a": 1})
+            result, state = calls[0]
+            self.assertEqual(result.status, "error")
+            self.assertEqual(state["a"], 1)
+            if isinstance(exc, Exception):
+                self.assertGreaterEqual(state["last_attempt"], start)
 
     @unittest.skipUnless(_HAVE_TK, "tkinter not available")
     def test_tk_check_button_is_reset_after_a_crash(self):
-        import threading
         import viskey_settings_tk as tkapp
+
+        class SyncThread:
+            """Runs the worker inline (dying on a BaseException like a real thread would)."""
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                try:
+                    self.target()
+                except BaseException:
+                    pass
+
+            def is_alive(self):
+                return False
 
         class Widget:
             def __init__(self):
@@ -466,6 +489,9 @@ class UnexpectedFailureTests(unittest.TestCase):
         orig_box = tkapp.messagebox
         tkapp.messagebox = type("MB", (), {"showwarning": staticmethod(lambda *a: warnings.append(a))})
         self.addCleanup(setattr, tkapp, "messagebox", orig_box)
+        orig_thread = tkapp.threading.Thread
+        tkapp.threading.Thread = SyncThread
+        self.addCleanup(setattr, tkapp.threading, "Thread", orig_thread)
         orig_save = model.save_update_state
         model.save_update_state = lambda *a, **k: None
         self.addCleanup(setattr, model, "save_update_state", orig_save)
@@ -476,21 +502,15 @@ class UnexpectedFailureTests(unittest.TestCase):
             app.update_btn, app.update_label, app.root = Widget(), Widget(), Root()
             app.update_state = model.default_update_state()
             warnings.clear()
-            orig_hook = threading.excepthook
-            threading.excepthook = lambda _args: None  # the SystemExit case kills the thread
-            try:
+            with self.assertLogs(model.__name__, "WARNING") if isinstance(crash, Exception) \
+                    else contextlib.nullcontext():
                 tkapp.VisKeySettingsApp.on_check_update(app)
-                for _ in range(500):
-                    if not app.root.pending:
-                        break
-                    fn = app.root.pending.pop(0)
-                    time.sleep(0.01)
-                    fn()
-            finally:
-                threading.excepthook = orig_hook
+            self.assertEqual(len(app.root.pending), 1, crash)  # exactly one poll, no re-arm
+            app.root.pending.pop()()
             self.assertFalse(app.root.pending, crash)
             self.assertEqual(app.update_btn.states, [["disabled"], ["!disabled"]], crash)
             self.assertEqual(len(warnings), 1, crash)
+            self.assertNotIn("Error", warnings[0][1], crash)
 
 
 class FormatLastCheckTests(unittest.TestCase):

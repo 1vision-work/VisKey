@@ -522,6 +522,10 @@ def fetch_releases(current_version: str, timeout: float = 8.0, url: str = RELEAS
         return json.loads(resp.read().decode("utf-8"))
 
 
+# Shown for failures that are bugs, not network trouble; the details go to the log (stderr).
+UPDATE_CHECK_FAILED = "Không kiểm tra được cập nhật, vui lòng thử lại sau"
+
+
 def check_for_update(current_version: str, fetch=fetch_releases) -> UpdateResult:
     import http.client
     import socket
@@ -545,13 +549,14 @@ def check_for_update(current_version: str, fetch=fetch_releases) -> UpdateResult
         return UpdateResult("error", message="Không kết nối được tới GitHub")
     except RecursionError:  # deeply nested JSON
         return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
-    except Exception as e:  # never let the UI worker thread die without a result
-        logging.getLogger(__name__).debug("update check failed", exc_info=True)
-        return UpdateResult("error", message="Lỗi không mong đợi: %s" % type(e).__name__)
+    except Exception:  # never let the UI worker thread die without a result
+        # warning, not debug: nothing configures logging, so only WARNING+ reaches stderr
+        logging.getLogger(__name__).warning("update check failed unexpectedly", exc_info=True)
+        return UpdateResult("error", message=UPDATE_CHECK_FAILED)
     try:
         return evaluate_releases(current_version, releases)
     except Exception:
-        logging.getLogger(__name__).debug("could not evaluate releases", exc_info=True)
+        logging.getLogger(__name__).warning("could not evaluate releases", exc_info=True)
         return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
 
 
@@ -687,16 +692,28 @@ def run_update_check(current_version: str, state: dict, state_path=UPDATE_STATE_
 UPDATE_CHECK_ABORTED = "Kiểm tra cập nhật bị dừng giữa chừng"
 
 
-def run_update_check_guarded(current_version: str, state: dict, state_path=UPDATE_STATE_PATH):
+def run_update_check_guarded(current_version: str, state: dict, state_path=UPDATE_STATE_PATH,
+                             now=None):
     """run_update_check() for UI worker threads: never raises.
 
     The UI only leaves its "checking…" state when the worker hands back a result, so an
     unexpected exception must become an "error" result instead of killing the thread."""
+    now = int(time.time() if now is None else now)
     try:
-        return run_update_check(current_version, state, state_path)
-    except Exception as e:
-        logging.getLogger(__name__).debug("update check crashed", exc_info=True)
-        return UpdateResult("error", message="Lỗi không mong đợi: %s" % type(e).__name__), dict(state)
+        return run_update_check(current_version, state, state_path, now=now)
+    except Exception:
+        logging.getLogger(__name__).warning("update check crashed", exc_info=True)
+    # run_update_check may already have saved last_attempt=now: return a state that matches
+    # disk, so the 24 h throttle holds and a later save does not write the older stamp back.
+    result = UpdateResult("error", message=UPDATE_CHECK_FAILED)
+    new_state = dict(state)
+    new_state["last_attempt"] = now
+    new_state = record_update_result(new_state, result)
+    try:
+        save_update_state(new_state, state_path)
+    except Exception:
+        logging.getLogger(__name__).warning("could not save update state", exc_info=True)
+    return result, new_state
 
 
 def format_last_check(state: dict, now=None) -> str:
