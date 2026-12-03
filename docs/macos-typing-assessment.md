@@ -48,9 +48,9 @@ in-word-Backspace cases; two corpus rows that expected the wrong thing were corr
 |---|---|---|
 | 1.1 | The event tap runs on its own user-interactive thread with its own `CFRunLoop`. Engine/adapter state lives on that thread only; the main thread hands it settings, VI/EN, hotkeys and app switches (`CFRunLoopPerformBlock`), the tap hands UI work back with `dispatch_async(main)`. | A blocked main thread (Settings window, popover, update check) no longer delays keys or gets the tap disabled. |
 | 1.2 | Backspaces + text still go out back-to-back through the tap proxy. Optional per-app pause between them: `defaults write org.viskey.inputmethod injectDelayUs -dict <bundle-id> <µs>` (≤ 20 ms, default none). | |
-| 1.3 | Optional AX cross-check (`axCrossCheck`, default on): after a pause of ≥ 250 ms, a replacement first checks that the text left of the caret is the word the engine believes is there (or an earlier state of it, if the app is still drawing). On a mismatch the engine resets and the key types normally instead of deleting blindly. | AX calls are time-boxed (80 ms); an app that times out is left alone for 30 s; Chromium/Electron apps are never inspected (asking for their focused element builds their whole AX tree). With keys < 250 ms apart the check is skipped, so fast typing never waits on AX. |
-| 1.3b | Inline-completion fields (Spotlight, `AXSearchField`; identified by the focused element's pid/role, not the frontmost app): AX replacement of the word (see B5); keystroke fallback with a Forward Delete first. | Spotlight answers AX late while it searches: 200 ms time box there, retried per key, never backed off. |
-| 1.4 | More word resets: Forward Delete, Help/Insert, any Fn/Globe key (Fn-arrows = Home/End/Page keys), Caps Lock, and focus moving inside the frontmost app (AXObserver for focused-element / focused-window changes, registered off the key path). | |
+| 1.3 | Optional AX cross-check (`axCrossCheck`, default on): after a pause of ≥ 250 ms, a replacement first checks that the text left of the caret is the word the engine believes is there (or an earlier state of it, if the app is still drawing). Only a positive contradiction (enough text left of the caret, ending with neither the word nor an earlier state of it) resets the engine, and the key then types normally instead of deleting blindly; no text / caret 0 / less text than the word (hidden-input editors) is "unknown". Two contradictions in a row switch it off for that process. | One AX time budget per key (120 ms; 250 ms for Spotlight/search fields); an app that times out is left alone for 30 s; Chromium, Electron and Gecko apps are never inspected (asking for their focused element builds their whole AX tree). With keys < 250 ms apart the check is skipped, so fast typing never waits on AX. |
+| 1.3b | Inline-completion fields (Spotlight, `AXSearchField`; identified by the focused element's pid/role, not the frontmost app): AX replacement of the word (see B5); keystroke fallback with a Forward Delete first. A half-done or timed-out AX edit is read back (and undone) before any keystroke is sent; when that cannot be told, the key is dropped rather than typed over a pending edit. | Spotlight answers AX late while it searches: larger budget there, retried per key, never backed off. |
+| 1.4 | More word resets: Forward Delete, Help/Insert, any Fn/Globe key (Fn-arrows = Home/End/Page keys), Caps Lock, and focus moving inside the frontmost app (AXObserver for focused-element / focused-window changes, registered off the key path). | Re-announced or already-known elements and notifications within 200 ms of a click/key/app switch are ignored. The VI/EN and Telex/VNI hotkeys switch on the tap thread at once (an app's rule in the same step as the app switch). |
 
 Measured in a Tart clone of `adk-base` (macOS 26.2), Phase 0 (#22 @ 13b54ce, plus only the
 test stall hook) and Phase 1 in the same VM, macOS text substitutions off, Safari/Chrome address
@@ -70,6 +70,11 @@ are rewritten:
 | Text replaced behind VisKey's back (AX cross-check), TextEdit / Safari | 30 ms + pauses | 4/6 · 4/6 | **6/6 · 6/6** |
 | Focus moved to another field inside Safari (no key/click) | 30 ms | 0/2 | **2/2** |
 | TextEdit, VNI | 30 ms | 30/30 | 30/30 |
+| Pauses 300–500 ms inside words: TextEdit / Safari textarea / contenteditable / hidden-input editor | 30 ms | — | 8/8 · 8/8 · 8/8 · 8/8 |
+| VI/EN hotkey immediately followed by typing (TextEdit) | 30 / 0 ms | — | 3/3 · 3/3 |
+
+The last two rows were added after review: before those fixes (PR @ 9cb5f50) the hidden-input
+editor was 0/8 (cross-check reset on every pause: `vieet`…`j` → `viêtj`) and the 0 ms toggle 0/3.
 
 ¹ The run hit the harness' time limit after 120 cases on the loaded host (all 120 correct).
 
