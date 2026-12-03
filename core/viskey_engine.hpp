@@ -147,11 +147,21 @@ public:
         }
 
         if (disabled_for_word_) {
+            // A word restored to its raw keys (English: "Code") shows exactly raw_keys_; one
+            // escaped with a doubled key ("aaa" -> "aa", "pass" -> "pas") does not, and stays literal.
+            const bool restored_raw = raw_keys_ == chars_;
+            const std::u32string raw_before = raw_keys_;
             if (!raw_keys_.empty()) raw_keys_.pop_back();
             chars_.pop_back();
             std::string new_disp = u32_to_utf8(chars_);
-            if (chars_.empty()) clear_word();
-            return {false, 0, "", new_disp, new_disp, false};
+            if (chars_.empty()) {
+                clear_word();
+            } else if (restored_raw) {
+                // Deleting into a restored word ("Code" -> "Co") makes it editable Vietnamese
+                // again when that is what typing the remaining keys from scratch gives (Có).
+                resync_after_backspace(raw_before, chars_);
+            }
+            return {false, 0, "", new_disp, u32_to_utf8(raw_keys_), false};
         }
 
         std::string initial, vowel, final_c;
@@ -159,6 +169,7 @@ public:
         split_syllable(initial, vowel, final_c, vowel_indices);
         int target_idx = find_tone_target_index(initial, vowel, final_c, vowel_indices);
         int removed_idx = static_cast<int>(chars_.size()) - 1;
+        const std::u32string raw_before = raw_keys_;
 
         chars_.pop_back();
         if (!raw_keys_.empty()) raw_keys_.pop_back();
@@ -174,6 +185,11 @@ public:
         if (n_v_idx.empty() || removed_idx == target_idx) {
             tone_ = 0;
         }
+
+        // One displayed character can come from several keys (đ = dd, ê = ee, a tone key), so
+        // popping a single raw key leaves raw_keys_ out of step with the screen. Rebuild the word
+        // state from the raw keys that type exactly what is left on screen.
+        resync_after_backspace(raw_before, get_displayed_u32());
 
         std::u32string new_display = get_displayed_u32();
         std::string new_utf8 = u32_to_utf8(new_display);
@@ -347,6 +363,54 @@ private:
         prev_word_.tone = tone_;
         prev_word_.disabled_for_word = disabled_for_word_;
         clear_word();
+    }
+
+    // Replays `keys` from an empty word (prev_word_ is untouched).
+    void replay_word(const std::u32string& keys) {
+        clear_word();
+        for (char32_t k : keys) process_char_internal(k);
+    }
+
+    // After Backspace: find the longest prefix of the previous raw keys (optionally followed by
+    // the current tone key) whose fresh typing displays `target`, and adopt that word state, so
+    // the next keys behave exactly as if the remaining text had been typed from scratch
+    // (ddepj ⌫⌫ -> raw "dd", vieet ⌫⌫⌫ eetj -> việt). Keeps the current state if none matches.
+    // Words longer than this (long URLs, tokens, held Backspace through them) keep the plain
+    // one-key pop: the resync replays every prefix, O(n^2) per Backspace.
+    static constexpr size_t kMaxResyncKeys = 20;
+
+    void resync_after_backspace(const std::u32string raw_before, const std::u32string target) {
+        if (raw_before.size() > kMaxResyncKeys) {
+            has_backspaced_ = true;
+            return;
+        }
+        const std::u32string saved_raw = raw_keys_, saved_chars = chars_;
+        const int saved_tone = tone_;
+        const bool saved_disabled = disabled_for_word_;
+        const char32_t saved_last = last_modifier_key_;
+        static const char32_t telex_tones[] = {0, U's', U'f', U'r', U'x', U'j'};
+        static const char32_t vni_tones[] = {0, U'1', U'2', U'3', U'4', U'5'};
+        const char32_t tone_key = (tone_ > 0 && tone_ < 6)
+            ? (config_.input_method == "vni" ? vni_tones[tone_] : telex_tones[tone_]) : 0;
+        for (size_t p = raw_before.size(); p-- > 0;) {
+            std::u32string prefix = raw_before.substr(0, p);
+            for (int with_tone = 0; with_tone < (tone_key ? 2 : 1); ++with_tone) {
+                std::u32string keys = prefix;
+                if (with_tone) keys.push_back(tone_key);
+                if (keys.empty()) continue;
+                replay_word(keys);
+                if (get_displayed_u32() == target) {
+                    has_backspaced_ = true;
+                    return;
+                }
+            }
+        }
+        raw_keys_ = saved_raw;
+        chars_ = saved_chars;
+        tone_ = saved_tone;
+        disabled_for_word_ = saved_disabled;
+        has_backspaced_ = true;
+        last_modifier_key_ = saved_last;
     }
 
     void restore_prev_word() {
@@ -899,7 +963,12 @@ private:
                         int i1 = vowel_indices[pos], i2 = vowel_indices[pos + 1];
                         char32_t v1 = to_lower_cp(chars_[i1]), v2 = to_lower_cp(chars_[i2]);
                         if ((v1 == U'u' || v1 == U'ư') && (v2 == U'o' || v2 == U'ô' || v2 == U'ơ')) {
-                            chars_[i1] = is_upper_cp(chars_[i1]) ? U'Ư' : U'ư';
+                            // Open 'uo' + w after a consonant is 'uơ' (thuở, huơ, khuở); a final
+                            // consonant or semivowel typed later still turns it into 'ươ' (step 6
+                            // below). A bare 'uow' stays 'ươ', like UniKey.
+                            bool open_uo = v1 == U'u' && !initial.empty() && final_c.empty() &&
+                                           i2 == static_cast<int>(chars_.size()) - 1;
+                            if (!open_uo) chars_[i1] = is_upper_cp(chars_[i1]) ? U'Ư' : U'ư';
                             chars_[i2] = is_upper_cp(chars_[i2]) ? U'Ơ' : U'ơ';
                             last_modifier_key_ = ch_lower;
                             return true;

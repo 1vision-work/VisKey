@@ -42,11 +42,11 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 @property (strong, nonatomic) VKUpdateChecker *updater;
 @property (assign, nonatomic) CFMachPortRef eventTap;
 @property (assign, nonatomic) CFRunLoopSourceRef runLoopSource;
-@property (strong, nonatomic) NSSet<NSString *> *autocompleteBundles;
 @property (copy, nonatomic) NSString *snapshotDir;
 @property (assign, nonatomic) BOOL snapshotMode;
 @property (assign, nonatomic) BOOL lastTrusted;
 @property (assign, nonatomic) BOOL loggedTapFailure;
+@property (copy, nonatomic) NSArray<NSString *> *lastTextSubstitutions;
 
 - (void)toggleVietnameseMode:(id)sender;
 - (void)toggleInputMethod:(id)sender;
@@ -69,9 +69,14 @@ static bool gHotkeyRecording = false;
 // Raw keys of the word the engine is currently composing (used to detect macro expansions).
 static std::string gLastRawWord;
 
+// Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus can
+// move (Cmd-Space, other Cmd shortcuts, clicks, app switches) resets the engine, which drops it.
+static int gSpotlightOpenCache = -1;
+
 static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
+    gSpotlightOpenCache = -1;
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -100,15 +105,78 @@ static std::string VKAsciiLower(const std::string &s) {
     return r;
 }
 
-static void sendReplacementEvents(int backspaces, const std::string &commitText, bool needAutocompleteFix) {
+// Bundle id of the frontmost app, kept up to date by -handleActiveAppChanged: so the event tap
+// never has to ask NSWorkspace while a key is waiting (main thread, same as the tap).
+static NSString *gFrontBundle = @"";
+
+/// Apps whose text fields insert an inline completion ahead of the caret (address bars, Spotlight,
+/// Excel), where the first injected Backspace would delete the completion instead of the letter.
+/// Matched by bundle-id prefix so browser channels and forks are covered (Chrome Beta/Canary,
+/// Firefox Developer Edition/Nightly, Safari Technology Preview, ...).
+static bool VKIsAutocompleteApp(NSString *bundle) {
+    static NSArray<NSString *> *prefixes = @[
+        @"com.apple.Spotlight", @"com.apple.Safari",           // + SafariTechnologyPreview
+        @"com.google.Chrome", @"org.chromium.",                // Chrome (all channels), Chromium
+        @"org.mozilla.", @"com.microsoft.edgemac",             // Firefox family, Edge (all channels)
+        @"com.brave.", @"com.vivaldi.", @"com.operasoftware.",
+        @"company.thebrowser.",                                // Arc, Dia
+        @"com.kagi.kagimacOS",                                 // Orion
+        @"app.zen-browser.", @"com.duckduckgo.",
+        @"com.microsoft.Excel",
+    ];
+    if (bundle.length == 0) return false;
+    for (NSString *p in prefixes) {
+        if ([bundle hasPrefix:p]) return true;
+    }
+    return false;
+}
+
+/// Whether the Spotlight panel is open (it takes keyboard focus while the app behind it stays
+/// frontmost, so the frontmost bundle id does not tell). Looks for an on-screen Spotlight window,
+/// which needs no Accessibility round trip; asked at most once per focus change (see resetEngine).
+static bool VKSpotlightHasFocus(void) {
+    if (gSpotlightOpenCache >= 0) return gSpotlightOpenCache == 1;
+    bool open = false;
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                                                    kCGNullWindowID);
+    if (windows) {
+        for (NSDictionary *w in (__bridge NSArray *)windows) {
+            if (![w[(id)kCGWindowOwnerName] isEqual:@"Spotlight"]) continue;
+            NSDictionary *b = w[(id)kCGWindowBounds];
+            if ([w[(id)kCGWindowLayer] intValue] > 0 && [b[@"Height"] doubleValue] > 30 &&
+                [w[(id)kCGWindowAlpha] doubleValue] > 0) {
+                open = true;
+                break;
+            }
+        }
+        CFRelease(windows);
+    }
+    gSpotlightOpenCache = open ? 1 : 0;
+    return open;
+}
+
+// Replacement events are posted through the tap proxy of the key being handled, so they enter
+// the event stream right where that key was and stay ahead of keys already queued behind it.
+// (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
+// keys overtook the injected Backspaces/text and garbled the word: "Tooi ddi" -> "Tôọ di".)
+static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const std::string &commitText,
+                                  bool needAutocompleteFix) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     if (!source) return;
+
+    auto post = [&](CGEventRef ev) {
+        if (proxy) {
+            CGEventTapPostEvent(proxy, ev);
+        } else {
+            CGEventPost(kCGSessionEventTap, ev);
+        }
+    };
 
     auto postKey = [&](CGKeyCode keyCode, bool keyDown) {
         CGEventRef ev = CGEventCreateKeyboardEvent(source, keyCode, keyDown);
         CGEventSetFlags(ev, 0); // a held Shift/Option must not turn Delete into another combo
         CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kVisKeyEventMagic);
-        CGEventPost(kCGSessionEventTap, ev);
+        post(ev);
         CFRelease(ev);
     };
 
@@ -121,8 +189,8 @@ static void sendReplacementEvents(int backspaces, const std::string &commitText,
         CGEventSetIntegerValueField(up,   kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventKeyboardSetUnicodeString(down, len, chars);
         CGEventKeyboardSetUnicodeString(up,   len, chars);
-        CGEventPost(kCGSessionEventTap, down);
-        CGEventPost(kCGSessionEventTap, up);
+        post(down);
+        post(up);
         CFRelease(down);
         CFRelease(up);
     };
@@ -151,7 +219,16 @@ static void sendReplacementEvents(int backspaces, const std::string &commitText,
     CFRelease(source);
 }
 
-static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType type, CGEventRef event, void * /*refcon*/) {
+/// Whether this replacement should be preceded by the U+202F autocomplete fix: only when the
+/// focused field belongs to an app with inline completion (Spotlight, browsers, Excel).
+/// Elsewhere the extra U+202F + Delete pair is pure overhead (more events, extra undo steps).
+static bool VKNeedsAutocompleteFix(const viskey::KeyProcessResult &res) {
+    if (res.backspaces <= 0 || !gEngine.config().fix_autocomplete) return false;
+    if (!res.autocomplete_fix_needed && res.backspaces != 1) return false;
+    return VKIsAutocompleteApp(gFrontBundle) || VKSpotlightHasFocus();
+}
+
+static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void * /*refcon*/) {
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         if (gController && gController.eventTap) {
             CGEventTapEnable(gController.eventTap, true);
@@ -218,7 +295,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
         auto res = gEngine.process_backspace();
         gLastRawWord = res.raw_word;
         if (res.handled) {
-            sendReplacementEvents(res.backspaces, res.commit_text, res.autocomplete_fix_needed);
+            sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
             return NULL;
         }
         return event;
@@ -268,11 +345,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
         return event;
     }
 
-    NSString *frontBundle = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier ?: @"";
-    bool isAutocompleteApp = [gController.autocompleteBundles containsObject:frontBundle];
-    bool useFix = res.autocomplete_fix_needed || (gEngine.config().fix_autocomplete && isAutocompleteApp && res.backspaces == 1);
-
-    sendReplacementEvents(res.backspaces, res.commit_text, useFix);
+    sendReplacementEvents(proxy, res.backspaces, res.commit_text, VKNeedsAutocompleteFix(res));
     return NULL;
 }
 
@@ -304,22 +377,12 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
         return;
     }
 
-    self.autocompleteBundles = [NSSet setWithArray:@[
-        @"com.apple.Spotlight",
-        @"com.apple.Safari",
-        @"com.google.Chrome",
-        @"company.thebrowser.Browser",
-        @"com.brave.Browser",
-        @"com.microsoft.edgemac",
-        @"org.mozilla.firefox",
-        @"com.microsoft.Excel"
-    ]];
-
     self.model = [[VKModel alloc] initPersistent:YES defaultMacros:[self engineDefaultMacros]];
     [self.model load];
     self.model.actions = self;
     [VKModel setShared:self.model];
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    gFrontBundle = [front.bundleIdentifier copy] ?: @"";
     if (front.bundleIdentifier && ![front.bundleIdentifier isEqualToString:[self ownBundleId]]) {
         self.model.currentAppBundleId = front.bundleIdentifier;
         self.model.currentAppName = front.localizedName;
@@ -438,7 +501,10 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
 - (void)permissionTick {
     BOOL trusted = AXIsProcessTrusted() ? YES : NO;
     if (trusted && !self.eventTap) [self setupEventTap];
-    if (trusted != self.lastTrusted) {
+    NSArray<NSString *> *subs = [self.model activeTextSubstitutions];
+    BOOL subsChanged = self.lastTextSubstitutions && ![subs isEqualToArray:self.lastTextSubstitutions];
+    self.lastTextSubstitutions = subs;
+    if (trusted != self.lastTrusted || subsChanged) {
         self.lastTrusted = trusted;
         [self.model notifyEnvironmentChanged];
     }
@@ -609,6 +675,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
     resetEngine();
     NSRunningApplication *app = notification.userInfo[NSWorkspaceApplicationKey];
     NSString *bundleId = app.bundleIdentifier;
+    gFrontBundle = [bundleId copy] ?: @"";
     if (!bundleId || [bundleId isEqualToString:[self ownBundleId]]) return;
     self.model.currentAppBundleId = bundleId;
     self.model.currentAppName = app.localizedName;
@@ -694,6 +761,15 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy /*proxy*/, CGEventType typ
     NSDictionary *options = @{(__bridge id)kAXTrustedCheckOptionPrompt: @YES};
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
     NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+    if (url) [[NSWorkspace sharedWorkspace] openURL:url];
+}
+
+- (void)vk_openTextInputSettings {
+    if (self.snapshotMode) return;
+    // macOS 13+: Keyboard settings (Text Input → Edit… holds autocorrect & co.); older: Keyboard → Text.
+    NSString *u = @"x-apple.systempreferences:com.apple.preference.keyboard?Text";
+    if (@available(macOS 13.0, *)) u = @"x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
+    NSURL *url = [NSURL URLWithString:u];
     if (url) [[NSWorkspace sharedWorkspace] openURL:url];
 }
 

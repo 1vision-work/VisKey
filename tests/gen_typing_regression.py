@@ -27,6 +27,7 @@ y ý ỳ ỷ ỹ ỵ
 ba bá bà bả bã bạ ma má mà mả mã mạ la lá là lả lã lạ
 ta tá tà tả tã tạ ca cá cà cả cạ
 sẽ sĩ mĩ bõ rét cát lát lót lít hót xem tẽ bá dẽ nẽ lé mé
+thuở huơ khuở thuơ quở thuở
 mút trút cót mót tết tét mét hét két sét
 tôi bạn anh em chị ông bà cô chú bác cháu con cha mẹ vợ chồng
 người ngày đêm sáng trưa chiều tối năm tháng tuần giờ phút giây
@@ -142,6 +143,9 @@ ESCAPE_CASES = [
     ("TESS", "TES"), ("tooo", "too"), ("baff", "baf"), ("maxx", "max"), ("caff", "caf"),
     ("hoss", "hos"), ("lajj", "laj"), ("mee", "mê"), ("meee", "mee"), ("dddi", "ddi"),
     ("taaan", "taan"), ("tuww", "tuw"), ("chuoww", "chuow"), ("bawwn", "bawn"),
+    # English words that are also valid Telex syllables (mix = mĩ, box = bõ): doubling the
+    # tone key is the way to type the English word.
+    ("mixx", "mix"), ("taxx", "tax"), ("sexx", "sex"), ("buss", "bus"), ("boxx", "box"),
 ]
 
 # A bare (modified) vowel with no initial and no final consonant stays Vietnamese.
@@ -161,6 +165,13 @@ BACKSPACE_CASES = [
     ("tieengs\\b", "tiến"), ("tieengs\\b\\b", "tiế"), ("hoasn\\b", "hóa"),
     ("tesst\\b", "tes"), ("tess\\bt", "tet"), ("ww\\b", ""), ("ww\\bw", "ư"),
     ("ddd\\b", "d"), ("aaa\\ba", "aa"), ("windo\\bow", "window"),
+    # Deleting a character built from several keys (đ = dd, ê = ee, a tone) and typing on
+    # behaves like typing the remaining text from scratch (the old engine resurrected keys:
+    # ddepj<BS><BS>p -> "ddep", banj<BS><BS>p -> "bap").
+    ("ddepj\\b\\bp", "ddp"), ("banj\\b\\bp", "bp"), ("Vieetj\\bc", "Việc"),
+    ("dduwowcj\\bt", "đượt"), ("toots\\b\\baj", "tạ"), ("banj\\b\\boos", "bố"),
+    # ...also inside a word restored to English: Code<BS><BS>s -> Có
+    ("Code\\b\\bs", "Có"),
 ]
 
 # English words that are invalid Vietnamese: auto-restore keeps them as typed.
