@@ -105,7 +105,7 @@ log "installing VisKey + driver in the VM"
 for a in ${COPY_APPS[@]+"${COPY_APPS[@]}"}; do
   log "copying $(basename "$a") into the VM"
   (cd "$(dirname "$a")" && tar czf - "$(basename "$a")") | \
-    vmx_in "cd /tmp && rm -rf '$(basename "$a")' && tar xzf - && sudo rm -rf '/Applications/$(basename "$a")' && sudo mv '$(basename "$a")' /Applications/"
+    vmx_in "cd /tmp && rm -rf '$(basename "$a")' && tar xzf - && sudo rm -rf '/Applications/$(basename "$a")' && sudo mv '$(basename "$a")' /Applications/ && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f '/Applications/$(basename "$a")'"
 done
 if [ "$INSTALL_APPS" = 1 ]; then
   log "installing Chrome / VS Code (Homebrew casks)"

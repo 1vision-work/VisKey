@@ -54,6 +54,8 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 
 - (void)toggleVietnameseMode:(id)sender;
 - (void)toggleInputMethod:(id)sender;
+- (void)setVietnamese:(BOOL)vietnamese showHUD:(BOOL)showHUD;
+- (void)setInputMethod:(NSString *)method;
 - (void)openSettingsWindow:(id)sender;
 - (void)recordMacroUse:(NSString *)key;
 @end
@@ -131,6 +133,12 @@ static bool gAXCrossCheck = true;      // defaults `axCrossCheck` (default on)
 static NSDictionary<NSString *, NSNumber *> *gInjectDelayUs = nil;  // defaults `injectDelayUs` {bundle: µs}
 // Read by the tap, written on main; a plain flag is enough.
 static std::atomic<bool> gHotkeyRecording{false};
+// The VI/EN and Telex/VNI hotkeys switch on the tap thread at once and number each switch
+// ([tap] counters). Main follows with the model, HUD and per-app memory and remembers the last
+// number it has handled ([main] copies); a value main pushes back is applied only when main has
+// caught up, so a late push after two quick presses cannot undo the second one mid-word.
+static unsigned gVIToggleSeq = 0, gMethodToggleSeq = 0;          // [tap]
+static unsigned gMainVIToggleSeq = 0, gMainMethodToggleSeq = 0;  // [main]
 
 // [tap] Raw keys of the word the engine is currently composing (used to detect macro expansions).
 static std::string gLastRawWord;
@@ -842,16 +850,22 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
         // and per-app memory follow on main and push the same value back).
         gVietnamese = !gVietnamese;
         resetEngineForEvent();
+        const unsigned seq = ++gVIToggleSeq;
+        const BOOL vietnamese = gVietnamese;
         dispatch_async(dispatch_get_main_queue(), ^{
-            [gController toggleVietnameseMode:nil];
+            gMainVIToggleSeq = seq;
+            [gController setVietnamese:vietnamese showHUD:YES];
         });
         return NULL;
     }
     if (VKHotkeyMatches(gHotMethod, keyCode, mods)) {
         gEngine.config().input_method = gEngine.config().input_method == "telex" ? "vni" : "telex";
         resetEngineForEvent();
+        const unsigned seq = ++gMethodToggleSeq;
+        NSString *method = gEngine.config().input_method == "vni" ? @"vni" : @"telex";
         dispatch_async(dispatch_get_main_queue(), ^{
-            [gController toggleInputMethod:nil];
+            gMainMethodToggleSeq = seq;
+            [gController setInputMethod:method];
         });
         return NULL;
     }
@@ -1077,15 +1091,20 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     bool axCrossCheck = [defs objectForKey:@"axCrossCheck"] ? [defs boolForKey:@"axCrossCheck"] : true;
     NSDictionary *delays = [[defs dictionaryForKey:@"injectDelayUs"] copy];
     bool debugTrace = [defs boolForKey:@"debugTrace"];
+    const unsigned viSeq = gMainVIToggleSeq, methodSeq = gMainMethodToggleSeq;
     VKOnTapThread(^{
-        bool methodChanged = gEngine.config().input_method != cfg.input_method;
-        gEngine.config() = cfg;
+        viskey::EngineConfig next = cfg;
+        if (methodSeq != gMethodToggleSeq) next.input_method = gEngine.config().input_method;  // newer hotkey press
+        bool methodChanged = gEngine.config().input_method != next.input_method;
+        gEngine.config() = next;
         if (methodChanged) resetEngine();
         gHotPrimary = hotPrimary;
         gHotSecondary = hotSecondary;
         gHotMethod = hotMethod;
-        if (vietnamese != gVietnamese) resetEngine();
-        gVietnamese = vietnamese;
+        if (viSeq == gVIToggleSeq && vietnamese != gVietnamese) {
+            resetEngine();
+            gVietnamese = vietnamese;
+        }
         gAXCrossCheck = axCrossCheck;
         gInjectDelayUs = delays;
         gDebugTrace = debugTrace;
@@ -1325,10 +1344,11 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 - (void)setVietnamese:(BOOL)vietnamese showHUD:(BOOL)showHUD {
     BOOL changed = (vietnamese != self.model.vietnameseEnabled);
     self.model.vietnameseEnabled = vietnamese;
-    // Only when the tap is not already there: after the VI/EN hotkey it switched (and reset) at
-    // once, and a late reset from here would cut into the word typed since.
+    // Only when the tap is not already there and has no newer hotkey press: after the VI/EN hotkey
+    // it switched (and reset) at once, and a late reset from here would cut into the word typed since.
+    const unsigned seq = gMainVIToggleSeq;
     VKOnTapThread(^{
-        if (gVietnamese != (bool)vietnamese) {
+        if (seq == gVIToggleSeq && gVietnamese != (bool)vietnamese) {
             gVietnamese = vietnamese;
             resetEngine();
         }
@@ -1345,8 +1365,13 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 }
 
 - (void)toggleInputMethod:(id)sender {
-    self.model.inputMethod = [self.model isTelex] ? @"vni" : @"telex";
-    // (the tap already switched on the hotkey; -applyModelToEngine resets only if it differs)
+    [self setInputMethod:[self.model isTelex] ? @"vni" : @"telex"];
+}
+
+/// (After the Telex/VNI hotkey the tap has already switched; -applyModelToEngine resets only if it
+/// differs and no newer press is pending.)
+- (void)setInputMethod:(NSString *)method {
+    self.model.inputMethod = method;
     [self.model commit];
 }
 
