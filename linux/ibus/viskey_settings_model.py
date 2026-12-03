@@ -12,6 +12,7 @@ macro abbreviation the user configured themselves. No other keystrokes are store
 """
 import copy
 import json
+import logging
 import os
 import re
 import tempfile
@@ -465,6 +466,18 @@ def compare_versions(a, b) -> int:
     return (ka > kb) - (ka < kb)
 
 
+def is_newer_version(latest, current) -> bool:
+    """True when `latest` outranks `current`. An unparsable current version (dev build, "unknown",
+    "") counts as older than any valid release, and an unparsable latest is never newer, as on
+    macOS and Windows (IsNewerVersion). Never raises."""
+    if parse_semver(latest) is None:
+        return False
+    if parse_semver(current) is None:
+        logging.getLogger(__name__).debug("unparsable current version %r: treating it as older", current)
+        return True
+    return compare_versions(latest, current) > 0
+
+
 class UpdateResult:
     def __init__(self, status, version=None, url=None, message=None):
         self.status = status          # "latest" | "newer" | "error"
@@ -494,7 +507,7 @@ def evaluate_releases(current: str, releases) -> UpdateResult:
             best = (_precedence_key(ver), format_version(tag), url)
     if best is None:
         return UpdateResult("error", message="Chưa có bản phát hành nào")
-    if compare_versions(best[1], current) > 0:
+    if is_newer_version(best[1], current):
         return UpdateResult("newer", version=best[1], url=best[2])
     return UpdateResult("latest", version=current)
 
@@ -606,9 +619,7 @@ def auto_check_due(enabled, last_attempt, now, interval: float = AUTO_CHECK_INTE
 def version_to_notify(state: dict, current_version: str):
     """The newer version the user still has to be told about, or None (notify once per version)."""
     latest = state.get("latest_version") or ""
-    if parse_version(latest) is None or parse_version(current_version) is None:
-        return None
-    if compare_versions(latest, current_version) <= 0:
+    if not is_newer_version(latest, current_version):
         return None
     notified = state.get("last_notified_version") or ""
     if parse_version(notified) is not None and compare_versions(latest, notified) <= 0:
@@ -619,9 +630,7 @@ def version_to_notify(state: dict, current_version: str):
 def known_newer_version(state: dict, current_version: str):
     """(version, url) of a newer release recorded by the last successful check, else None."""
     latest = state.get("latest_version") or ""
-    if parse_version(latest) is None or parse_version(current_version) is None:
-        return None
-    if compare_versions(latest, current_version) <= 0:
+    if not is_newer_version(latest, current_version):
         return None
     return latest, state.get("latest_url") or RELEASES_PAGE_URL
 
