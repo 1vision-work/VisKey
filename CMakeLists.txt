@@ -102,6 +102,7 @@ if(APPLE)
         add_custom_command(TARGET VisKey POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks"
             COMMAND ditto "${VISKEY_SPARKLE_DIR}/Sparkle.framework" "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Frameworks/Sparkle.framework"
+            COMMAND ${CMAKE_COMMAND} -E copy "${VISKEY_SPARKLE_DIR}/LICENSE" "$<TARGET_BUNDLE_CONTENT_DIR:VisKey>/Resources/Sparkle-LICENSE.txt"
             VERBATIM)
     endif()
 endif()

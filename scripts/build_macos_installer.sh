@@ -66,6 +66,8 @@ if [[ "${VISKEY_NO_SPARKLE:-0}" != 1 ]]; then
     # Headers are only needed to compile; they are not shipped.
     rm -rf "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B/"{Headers,PrivateHeaders,Modules} \
            "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/"{Headers,PrivateHeaders,Modules}
+    # Sparkle's license (MIT-style) must ship with the copies of the framework.
+    cp "$SPARKLE_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/Sparkle-LICENSE.txt"
     SPARKLE_CFLAGS=(-F "$SPARKLE_DIR")
     echo " -> Sparkle: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SPARKLE_DIR/Sparkle.framework/Resources/Info.plist")"
 fi

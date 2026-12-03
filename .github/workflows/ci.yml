@@ -187,6 +187,7 @@ jobs:
           # CFBundleVersion is the integer build number Sparkle orders updates by.
           test -f "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
           test ! -e "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+          test -s "$app/Contents/Resources/Sparkle-LICENSE.txt"
           /usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist" | grep -q '^https://'
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" | grep -Eq '^[1-9][0-9]*$'
