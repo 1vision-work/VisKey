@@ -24,6 +24,7 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `CMakeLists.txt` | File cấu hình hệ thống build CMake đa nền tảng (macOS & Linux). |
 | `Install_macOS.command` | File chạy tự động bằng cú nhấp đúp chuột trên macOS để test, build `VisKey.app` và tạo bộ cài `.dmg`. |
 | `scripts/build_macos_installer.sh` | Script build chuyên sâu cho macOS: biên dịch Universal Binary (`arm64` + `x86_64`), ký `codesign`, đóng gói `.dmg`. |
+| `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), chạy trên máy người ký (mục 3.5). |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
 | `ibus-viskey_<phiên bản>_all.deb` | File cài đặt `.deb` đã được đóng gói sẵn cho họ Debian/Ubuntu. |
@@ -110,6 +111,36 @@ Vì VisKey sử dụng cơ chế `CGEventTap` cấp thấp để triệt tiêu l
 4. Nhấp vào biểu tượng **`🇻🇳 VI`** trên thanh Menu Bar góc phải màn hình:
    * Nhấn **`Ctrl + Space`** hoặc **`Cmd + Shift + V`** để bật/tắt nhanh chế độ gõ Tiếng Việt (`VI` / `EN`).
    * Chọn **"Bảng điều khiển VisKey..."** (hoặc nhấn `Cmd + ,`) để mở cửa sổ giao diện cài đặt đầy đủ (chọn kiểu gõ Telex/VNI, bật/tắt sửa lỗi Spotlight, thêm/xóa từ Gõ tắt Macro và bật **Tự khởi động VisKey cùng hệ điều hành macOS**).
+
+### 3.5. Bản phát hành macOS: ký Developer ID, notarize và staple
+Bản build ở mục 3.2 chỉ được ký ad-hoc, nên khi tải từ Internet về, Gatekeeper sẽ chặn. Bản phát hành chính thức được ký bằng chứng chỉ **Developer ID Application**, bật **hardened runtime**, gửi Apple **notarize** rồi **staple** vé notarize vào cả `VisKey.app` và file `.dmg`. Việc này chỉ chạy **trên máy Mac của người ký**: chứng chỉ và thông tin đăng nhập notarize nằm trong login keychain, không bao giờ nằm trong repo hay CI (CI vẫn chỉ build/test bản ad-hoc).
+
+**Chuẩn bị một lần trên máy người ký:**
+1. Nhập chứng chỉ *Developer ID Application* kèm khóa riêng (`.p12`) vào login keychain. Kiểm tra bằng `security find-identity -v -p codesigning`. Nếu báo `0 valid identities` dù đã có chứng chỉ, hãy cài chứng chỉ trung gian `DeveloperIDG2CA.cer` từ <https://www.apple.com/certificateauthority/>.
+2. Tạo profile notarize trong keychain (mật khẩu/khóa API chỉ lưu trong keychain):
+   ```bash
+   xcrun notarytool store-credentials "<tên-profile>" --apple-id <apple-id> --team-id <TEAM_ID>
+   ```
+3. Tên identity, Team ID, Bundle ID và tên profile nằm trong `macos/release.env` (không chứa bí mật). Có thể ghi đè bằng biến môi trường `VISKEY_SIGN_IDENTITY`, `VISKEY_TEAM_ID`, `VISKEY_NOTARY_PROFILE`.
+
+**Tạo bản phát hành** (từ một commit sạch, thường là tag `v<phiên bản>`; phiên bản lấy theo `scripts/viskey_version.sh`, hoặc đặt `VISKEY_VERSION=1.2.0`):
+```bash
+git checkout v1.2.0
+./scripts/release_macos_signed.sh            # mặc định ra dist/macos-signed/<phiên bản>/
+./scripts/release_macos_signed.sh --out ~/VisKey-release
+```
+Script sẽ từ chối chạy nếu không tìm thấy identity hoặc profile notarize (và in hướng dẫn), rồi:
+1. Chạy unit test và build `VisKey.app` Universal (`scripts/build_macos_installer.sh --app-only`).
+2. Ký từ trong ra ngoài (mọi Mach-O/bundle lồng bên trong trước, rồi tới app; không dùng `--deep` để ký) với `--options runtime --timestamp` và `macos/VisKey.entitlements`.
+3. Nén app bằng `ditto -c -k --keepParent`, `notarytool submit --wait`, `stapler staple` app.
+4. Tạo `.dmg` (app + lối tắt `/Applications`), ký `.dmg`, notarize và staple `.dmg`.
+5. Kiểm tra: `codesign --verify --deep --strict`, hardened runtime, Team ID, entitlements rỗng, `spctl --assess` cho app và `.dmg` phải ra `source=Notarized Developer ID`, `stapler validate`.
+
+Kết quả: `VisKey-<phiên bản>-macOS.dmg`, `VisKey-<phiên bản>-macOS.zip` (app đã staple), `SHA256SUMS.txt`, `notarization.txt` (mã submission của Apple) và `verification.txt`. Script **không** tải gì lên GitHub: kiểm tra `.dmg` trên một máy Mac sạch rồi mới tự tạo release.
+
+**Về entitlements:** VisKey không cần entitlement nào. `CGEventTap` và Accessibility (`AXUIElement`) được cấp qua TCC khi người dùng bật VisKey trong *Privacy & Security → Accessibility*, không phải qua entitlement. App không gửi Apple Events, không nạp mã chưa ký, không dùng JIT. Nếu sau này cần thêm (ví dụ `com.apple.security.automation.apple-events`), phải thêm cả chuỗi mô tả tương ứng trong `Info.plist` (`NSAppleEventsUsageDescription`) và giải thích trong PR. Script sẽ báo lỗi nếu entitlements của app không còn rỗng, để việc thêm là có chủ ý.
+
+**Lưu ý:** bản ký Developer ID có chữ ký khác bản ad-hoc, nên người dùng đang dùng bản ad-hoc có thể phải bật lại quyền Accessibility một lần (`tccutil reset Accessibility org.viskey.inputmethod`).
 
 ## 4. Hướng dẫn Build và Đóng gói Hoàn chỉnh trên Linux
 

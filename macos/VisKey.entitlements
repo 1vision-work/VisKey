@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Developer ID build (scripts/release_macos_signed.sh).
+  Intentionally empty: VisKey needs no runtime exceptions.
+  - CGEventTap / AXUIElement are granted by the user via TCC (Privacy & Security > Accessibility),
+    not by an entitlement.
+  - The app sends no Apple Events, loads no unsigned code, uses no JIT, camera or microphone.
+  Adding a key here weakens the hardened runtime: justify it in the PR, and add the matching
+  Info.plist usage string (e.g. NSAppleEventsUsageDescription for automation.apple-events).
+-->
+<plist version="1.0">
+<dict/>
+</plist>

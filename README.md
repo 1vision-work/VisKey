@@ -119,6 +119,8 @@ VisKey/
 ├── macos/
 │   ├── VisKeyApp.mm                   # Ứng dụng macOS (thanh menu, CGEventTap)
 │   ├── Info.plist                     # Bundle ID org.viskey.inputmethod, LSUIElement, macOS 11.0+
+│   ├── VisKey.entitlements            # Entitlements (rỗng) cho bản ký Developer ID + hardened runtime
+│   ├── release.env                    # Thiết lập ký/notarize (không chứa bí mật)
 │   └── ui/                            # Bảng điều khiển, bảng nhanh, HUD, hướng dẫn lần đầu, kiểm tra cập nhật
 ├── linux/ibus/
 │   ├── ibus_viskey.py                 # Bộ gõ IBus
@@ -140,6 +142,7 @@ VisKey/
 ├── docs/UI_V2.md                      # Đặc tả giao diện chung cho 3 nền tảng
 ├── scripts/
 │   ├── build_macos_installer.sh       # Build VisKey.app (Universal nếu được) + VisKey-<phiên bản>-macOS.dmg
+│   ├── release_macos_signed.sh        # Ký Developer ID + notarize + staple bản phát hành macOS (chạy trên máy người ký)
 │   ├── build_linux_deb.sh             # Đóng gói ibus-viskey_<phiên bản>_all.deb
 │   └── install_linux.sh               # Cài đặt trên Debian/Ubuntu (qua .deb) hoặc chép file trực tiếp
 └── tests/

@@ -4,6 +4,12 @@
 > Foundation, and **current releases are not code-signed** (Windows shows a SmartScreen prompt;
 > the macOS app is only ad-hoc signed). This page describes the policy that will apply to Windows
 > release binaries once signing is in place.
+>
+> **macOS:** release `.dmg`/`.zip` files built with `scripts/release_macos_signed.sh` are signed
+> with the maintainer's Apple *Developer ID Application* certificate (hardened runtime, no
+> entitlements) and notarized and stapled by Apple. That signing runs only on the maintainer's Mac;
+> the keys and notary credentials stay in its keychain. CI builds of the macOS app stay ad-hoc
+> signed. See `VISKEY_BUILD_GUIDE.md`, section 3.5.
 
 Once approved, the following will apply:
 
