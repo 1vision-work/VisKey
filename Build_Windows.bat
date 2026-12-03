@@ -1,5 +1,7 @@
 @echo off
 chcp 65001 >nul
+REM SPDX-License-Identifier: BSD-3-Clause
+REM Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 cd /d "%~dp0"
 echo ====================================================================
 echo   VisKey - Trinh Build Bo Cai Dat Native Win32 C++17 (VisKey.exe)

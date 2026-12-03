@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // vksim.cpp — replays harness key tokens through the real C++ engine exactly the way
 // macos/VisKeyApp.mm drives it, against an in-memory "screen" (text + caret), so in-app
 // output can be compared with what the engine alone would produce.

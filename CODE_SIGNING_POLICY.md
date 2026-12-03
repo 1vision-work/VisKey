@@ -39,7 +39,8 @@ no third-party libraries (see [README.md](README.md#1-giấy-phép--mã-nguồn)
 
 ## Source and review requirements
 
-- All source code is public in this repository under the MIT License.
+- All source code is public in this repository under the BSD 3-Clause License
+  (BSD-3-Clause).
 - **All external contributions require review.** Pull requests from anyone outside the team must
   be reviewed and approved by a maintainer before they are merged (see
   [CONTRIBUTING.md](CONTRIBUTING.md)).

@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKey for Windows - settings persistence (HKCU\Software\VisKey), macro import/export,
-// version / system information and the update check (MIT License, 1VISION).
+// version / system information and the update check.
 #include "common.h"
 #include "update_policy.h"
 

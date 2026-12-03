@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // test_engine_properties.cpp
 // Property test for Backspace inside a word (C++ engine):
 //   type a word, delete back to a prefix of what is on screen, then type something else —

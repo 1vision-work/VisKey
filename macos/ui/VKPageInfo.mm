@@ -1,4 +1,6 @@
-// VKPageInfo.mm — "Quyền & Bảo mật" and "Giới thiệu" pages. MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKPageInfo.mm — "Quyền & Bảo mật" and "Giới thiệu" pages.
 
 #import "VKPages.h"
 #import "VKUpdate.h"
@@ -86,7 +88,7 @@
     [self addSectionLabel:@"QUYỀN RIÊNG TƯ" x:pad y:y];
     y += 24;
     NSArray<NSString *> *paras = @[
-        @"Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép MIT.",
+        @"Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép BSD-3-Clause.",
         @"VisKey chỉ kết nối mạng để kiểm tra cập nhật — tự động tối đa 1 lần/ngày (tắt được trong mục Giới thiệu) hoặc khi bạn bấm “Kiểm tra cập nhật” — và chỉ đọc thông tin phiên bản công khai trên GitHub, không gửi kèm dữ liệu nào.",
         @"Nếu vừa cập nhật VisKey mà bộ gõ không hoạt động, hãy tắt rồi bật lại VisKey trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Trợ năng."
     ];
@@ -240,7 +242,8 @@
         @[@"Mã nguồn", @"chevron.left.forwardslash.chevron.right", VKRepoURL],
         @[@"Báo lỗi", @"ladybug", [VKRepoURL stringByAppendingString:@"/issues"]],
         @[@"Bản phát hành & thay đổi", @"shippingbox", [VKRepoURL stringByAppendingString:@"/releases"]],
-        @[@"Giấy phép MIT", @"doc.text", [VKRepoURL stringByAppendingString:@"/blob/master/LICENSE"]]
+        @[@"Giấy phép BSD-3-Clause", @"doc.text", [VKRepoURL stringByAppendingString:@"/blob/master/LICENSE"],
+          @"Copyright (c) 2026, Ngô Tiến Đạt (1VISION)"]
     ];
     VKBox *card = [self addCard:NSMakeRect(cx - cardW / 2.0, y, cardW, 52.0 * links.count + 2)];
     for (NSUInteger i = 0; i < links.count; i++) {
@@ -250,7 +253,7 @@
         arrow.tintColor = VKTheme.textSecondary;
         arrow.symbolName = @"arrow.up.right";
         arrow.symbolSize = 12;
-        VKControlView *row = [self addRowToCard:card y:1 + 52.0 * i height:52 title:l[0] subtitle:nil monoSubtitle:NO
+        VKControlView *row = [self addRowToCard:card y:1 + 52.0 * i height:52 title:l[0] subtitle:(l.count > 3 ? l[3] : nil) monoSubtitle:NO
                                          symbol:l[1] accessory:arrow last:(i + 1 == links.count)];
         row.showsHandCursor = YES;
         NSString *url = l[2];

@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKOnboarding.h — first-run window: choose input method, grant Accessibility, try it (design 04).
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 #import "VKModel.h"

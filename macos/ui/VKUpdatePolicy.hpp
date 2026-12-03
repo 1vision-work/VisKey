@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKUpdatePolicy.hpp — pure decision logic of the automatic update check (no Apple APIs, so it is
-// unit-tested by tests/test_update_policy.cpp on every platform). MIT License, 1VISION.
+// unit-tested by tests/test_update_policy.cpp on every platform).
 
 #pragma once
 

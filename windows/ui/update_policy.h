@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKey for Windows - pure logic of the update check: SemVer parsing and precedence, picking the newest
 // release from the GitHub reply, the 24 h throttle of the automatic check and the "notify once
 // per version" rule. No Windows headers, so windows/tests/test_update_policy.cpp can build it on
-// any host (MIT License, 1VISION).
+// any host.
 #pragma once
 
 #include <cstdint>

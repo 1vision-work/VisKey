@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Tests scripts/sparkle_appcast.py (the appcast written by scripts/release_macos_signed.sh)."""
 
 import os

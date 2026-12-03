@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
 VisKey settings for Linux — GTK 4 + libadwaita (application id org.viskey.Settings).
 
@@ -22,7 +24,6 @@ hours while the window is open), always on a worker thread. A newer version only
 banner + tab badge, and one toast per version; nothing is downloaded or installed.
 
 Importing this module never creates any GUI object (all of that happens under main()).
-MIT License, 1VISION.
 """
 import os
 import platform
@@ -50,6 +51,7 @@ except (ImportError, ValueError):
 
 APP_ID = "org.viskey.Settings"
 TAGLINE = "Bộ gõ tiếng Việt cho macOS, Linux & Windows · 1VISION"
+COPYRIGHT = "Copyright (c) 2026, Ngô Tiến Đạt (1VISION)"
 TOAST_APPLIED = "Đã áp dụng — không cần khởi động lại IBus"
 QUICK_TELEX_HINT = "cc=ch gg=gi kk=kh nn=ng qq=qu pp=ph tt=th"
 CASE_HINT = "Tự giữ kiểu chữ: ko → không · Ko → Không · KO → KHÔNG"
@@ -815,6 +817,10 @@ if HAVE_GTK:
             tag = Gtk.Label(label=TAGLINE, wrap=True, justify=Gtk.Justification.CENTER)
             tag.add_css_class("dim-label")
             box.append(tag)
+            notice = Gtk.Label(label=COPYRIGHT + " · BSD-3-Clause", wrap=True, justify=Gtk.Justification.CENTER)
+            notice.add_css_class("dim-label")
+            notice.add_css_class("caption")
+            box.append(notice)
 
             badges = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=6, margin_bottom=18)
             ver = Gtk.Label(label=VERSION, valign=Gtk.Align.CENTER)
@@ -858,7 +864,7 @@ if HAVE_GTK:
             links.add(self._link_row("viskey-code-symbolic", "Mã nguồn", model.REPO_URL))
             links.add(self._link_row("viskey-alert-symbolic", "Báo lỗi", model.ISSUES_URL))
             links.add(self._link_row("viskey-download-symbolic", "Bản phát hành & thay đổi", model.RELEASES_PAGE_URL))
-            links.add(self._link_row("viskey-document-symbolic", "Giấy phép", model.LICENSE_URL, suffix_text="MIT"))
+            links.add(self._link_row("viskey-document-symbolic", "Giấy phép", model.LICENSE_URL, suffix_text="BSD-3-Clause"))
             self.about_columns.append(links)
 
             diag = Adw.PreferencesGroup(title="Chẩn đoán", hexpand=True)
@@ -1367,7 +1373,7 @@ if HAVE_GTK:
             icon = APP_ID if theme.has_icon(APP_ID) else "input-keyboard"
             props = dict(application_name="VisKey", application_icon=icon, developer_name="1VISION",
                          version=VERSION, website=model.REPO_URL, issue_url=model.ISSUES_URL,
-                         license_type=Gtk.License.MIT_X11, comments=TAGLINE, copyright="© 1VISION")
+                         license_type=Gtk.License.BSD_3, comments=TAGLINE, copyright=COPYRIGHT)
             if hasattr(Adw, "AboutDialog"):
                 Adw.AboutDialog(**props).present(win)
             elif hasattr(Adw, "AboutWindow"):

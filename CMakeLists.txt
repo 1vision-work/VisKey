@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 cmake_minimum_required(VERSION 3.15)
 project(VisKey VERSION 1.0.0 LANGUAGES CXX)
 
@@ -75,6 +77,7 @@ if(APPLE)
         macos/Resources/menubar-en@2x.png
         macos/Resources/menubar-off.png
         macos/Resources/menubar-off@2x.png
+        LICENSE
     )
     set_source_files_properties(${VISKEY_MACOS_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     add_executable(VisKey MACOSX_BUNDLE ${VISKEY_MACOS_SOURCES} ${VISKEY_MACOS_RESOURCES})

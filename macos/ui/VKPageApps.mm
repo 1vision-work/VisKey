@@ -1,4 +1,6 @@
-// VKPageApps.mm — "Theo ứng dụng" page (design 05). MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKPageApps.mm — "Theo ứng dụng" page (design 05).
 
 #import "VKPages.h"
 

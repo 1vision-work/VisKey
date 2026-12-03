@@ -1,4 +1,6 @@
-// VisKey for Windows - Direct2D / DirectWrite drawing layer (MIT License, 1VISION).
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - Direct2D / DirectWrite drawing layer.
 // d2d1.dll and dwrite.dll are loaded at runtime (LoadLibraryW + GetProcAddress) so VisKey.exe
 // keeps a minimal static import table. If either is missing, GfxStartup() returns false and the
 // app falls back to the classic tray menu.

@@ -9,7 +9,7 @@
 
 [![CI](https://github.com/1vision-work/VisKey/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/1vision-work/VisKey/actions/workflows/ci.yml)
 [![Windows](https://github.com/1vision-work/VisKey/actions/workflows/windows.yml/badge.svg?branch=master)](https://github.com/1vision-work/VisKey/actions/workflows/windows.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
 
 > **Tải về:** bộ cài dựng sẵn có tại trang [**GitHub Releases**](https://github.com/1vision-work/VisKey/releases) (xem [mục 5](#5-cài-đặt-từ-github-releases)). File nhị phân không được lưu trong mã nguồn.
 
@@ -19,19 +19,26 @@
 
 ## English
 
-**VisKey** is a free, open-source (MIT) Vietnamese input method (Telex and VNI) for **Windows** 10/11, **macOS** 11+ and **Linux** (IBus), published by 1VISION. Builds are available on [GitHub Releases](https://github.com/1vision-work/VisKey/releases).
+**VisKey** is a free, open-source (BSD-3-Clause) Vietnamese input method (Telex and VNI) for **Windows** 10/11, **macOS** 11+ and **Linux** (IBus), published by 1VISION. Builds are available on [GitHub Releases](https://github.com/1vision-work/VisKey/releases).
 
 * **Privacy:** keystrokes, typed text and settings stay on your computer. There is no telemetry or analytics. The only network request is an anonymous update check against the public GitHub releases API, which runs when you click *Check for updates* or automatically at most once a day. The automatic check can be switched off, and VisKey never downloads or installs anything by itself. Details: [PRIVACY.md](PRIVACY.md).
 * **Code signing:** an application to the SignPath Foundation is planned. Current releases are **not** code-signed. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
-* **Contributing:** issues and pull requests are welcome. All external pull requests must be reviewed and approved by a maintainer before they are merged. See [CONTRIBUTING.md](CONTRIBUTING.md).
+* **Licence:** BSD 3-Clause ([LICENSE](LICENSE)), Copyright (c) 2026, Ngô Tiến Đạt (1VISION). Anyone may use, modify and redistribute VisKey, including commercially, as long as the copyright notice and licence are kept (in the documentation of binary packages too). Releases up to and including `v1.1.0-beta.5` were published under the MIT License. "VisKey" and its logo are trademarks: forks must use a different name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
+* **Attribution:** if you reuse or fork VisKey, please credit it as "VisKey by Ngô Tiến Đạt (1VISION)" with a link to <https://github.com/1vision-work/VisKey>.
+* **Origin:** VisKey's current source code was written independently and contains no code from Unikey, OpenKey, EVKey, IBus-Bamboo or Fcitx5-Unikey; early internal prototypes (October 2026) were based on OpenKey (GPLv3) and have been fully replaced.
+* **Contributing:** issues and pull requests are welcome. Contributions are accepted under the same BSD 3-Clause License, and all external pull requests must be reviewed and approved by a maintainer before they are merged. See [CONTRIBUTING.md](CONTRIBUTING.md).
 * **Build & test:** see section 6 and section 7 below (the commands are the same on every platform), as well as [VISKEY_BUILD_GUIDE.md](VISKEY_BUILD_GUIDE.md).
 
 ## 1. Giấy phép & Mã nguồn
 
-* **Giấy phép MIT** ([`LICENSE`](LICENSE), Copyright (c) 2026 VisKey Project): được tự do sử dụng, sửa đổi, phân phối lại và dùng cho mục đích thương mại, với điều kiện giữ nguyên thông báo bản quyền và nội dung giấy phép trong các bản sao.
+* **Giấy phép BSD 3 điều khoản** (BSD-3-Clause, [`LICENSE`](LICENSE)), Copyright (c) 2026, Ngô Tiến Đạt (1VISION): được tự do sử dụng (kể cả mục đích thương mại), sửa đổi và phân phối lại, với điều kiện giữ nguyên thông báo bản quyền và nội dung giấy phép (với bản nhị phân: trong tài liệu hoặc file đi kèm), và không dùng tên chủ sở hữu để quảng bá sản phẩm phái sinh khi chưa được phép.
+* **Ghi công khi dùng lại:** nếu bạn dùng lại hoặc fork VisKey, vui lòng ghi công "VisKey của Ngô Tiến Đạt (1VISION)" kèm liên kết tới <https://github.com/1vision-work/VisKey>.
+* **Các bản phát hành cũ:** các bản đến hết `v1.1.0-beta.5` đã được phát hành theo giấy phép MIT; từ sau đó, mã nguồn được cấp phép theo BSD-3-Clause.
+* **Nhãn hiệu:** tên "VisKey" và logo (`design/icons/`, `design/brand/`) là nhãn hiệu của Ngô Tiến Đạt / 1VISION; giấy phép mã nguồn không cấp quyền dùng nhãn hiệu. Bản fork phải đổi tên và dùng logo khác — xem [`TRADEMARKS.md`](TRADEMARKS.md).
+* **Đóng góp:** phần đóng góp được nhận theo cùng giấy phép BSD-3-Clause; bạn vẫn giữ quyền tác giả (xem [`CONTRIBUTING.md`](CONTRIBUTING.md)).
 * **Thành phần bên thứ ba duy nhất: Sparkle 2 trong app macOS** (cập nhật tự động). Sparkle dùng giấy phép MIT và tự đóng kèm mã của bên khác: bsdiff/bspatch (BSD-2-Clause), sais-lite (MIT), orlp/ed25519 (zlib) và `SUSignatureVerifier` (BSD-2-Clause). Toàn văn các giấy phép này nằm trong [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), được đóng kèm app ở `VisKey.app/Contents/Resources/THIRD_PARTY_NOTICES.md`. Framework không nằm trong kho mã: `scripts/fetch_sparkle.sh` tải bản đã ghim phiên bản và SHA-256 lúc build (xem `VISKEY_BUILD_GUIDE.md` mục 3.6). Bản Windows và Linux không nhúng thư viện bên thứ ba.
 * **Không nhúng mã hay thư viện bên thứ ba nào khác:** kho mã không chứa thư viện, font chữ hay bộ biểu tượng của bên thứ ba (ngoài giấy phép Sparkle nói trên, không có thông báo ghi công bên thứ ba bắt buộc nào). Các biểu tượng trong `design/icons/` và `linux/ibus/icons/` là SVG của dự án; mọi ảnh raster (`.icns`, `.ico`, PNG) được dựng lại từ các SVG đó bằng `scripts/gen-brand-assets.sh`. Riêng logo chữ trong `design/brand/` dùng hình chữ (outline) của font Be Vietnam Pro (SIL Open Font License 1.1); font không nằm trong kho mã và không được nhúng vào ứng dụng — giao diện dùng font hệ thống. Ứng dụng chỉ dùng API và tài nguyên có sẵn của hệ điều hành: Cocoa/CoreGraphics/Carbon trên macOS (kể cả SF Symbols), Win32/Direct2D/DirectWrite trên Windows (kể cả font biểu tượng Segoe Fluent Icons / Segoe MDL2 Assets nếu máy có), IBus + GTK4/libadwaita (hoặc Tkinter) trên Linux.
-* VisKey không phải bản fork và không liên kết với mã nguồn của Unikey, OpenKey, EVKey, IBus-Bamboo hay Fcitx5-Unikey.
+* **Nguồn gốc mã:** Mã nguồn hiện tại của VisKey được viết độc lập và không chứa mã của Unikey, OpenKey, EVKey, IBus-Bamboo hay Fcitx5-Unikey; các bản thử nghiệm nội bộ ban đầu (10/2026) từng dựa trên OpenKey (GPLv3) và đã được thay thế hoàn toàn.
 
 ## 2. Tính năng (đối chiếu với mã nguồn)
 
@@ -97,7 +104,9 @@ Bộ lõi có hai bản tương đương: C++17 header-only (`core/viskey_engine
 ```text
 VisKey/
 ├── README.md                          # Tài liệu tổng quan (file này)
-├── LICENSE                            # Giấy phép MIT
+├── LICENSE                            # Giấy phép BSD 3 điều khoản (BSD-3-Clause)
+├── TRADEMARKS.md                      # Chính sách nhãn hiệu VisKey (tên & logo)
+├── THIRD_PARTY_NOTICES.md             # Tài liệu bên thứ ba (outline font Be Vietnam Pro, OFL)
 ├── PRIVACY.md                         # Chính sách quyền riêng tư (kết nối mạng, dữ liệu lưu trên máy)
 ├── CODE_SIGNING_POLICY.md             # Chính sách ký số (SignPath Foundation, đang chờ duyệt)
 ├── CONTRIBUTING.md                    # Hướng dẫn đóng góp, quy định review PR
@@ -283,3 +292,5 @@ CI (`.github/workflows/`) chạy các bài test này trên Linux, macOS và Wind
 3. **Thiết kế UI:** Claude Design
 4. **Build:** Grok Bot
 5. **Sản phẩm của** 1VISION / Ngô Tiến Đạt
+
+**Bản quyền:** Copyright (c) 2026, Ngô Tiến Đạt (1VISION). Phát hành theo BSD-3-Clause; tên và logo VisKey là nhãn hiệu (xem [`TRADEMARKS.md`](TRADEMARKS.md)).

@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # vm_e2e.sh — end-to-end typing test of VisKey in a throw-away Tart macOS VM.
 #
 #   tools/macos-typing-harness/vm_e2e.sh [--base adk-base] [--apps textedit,safari,chrome,vscode]

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // viskey_cli.cpp
 // Interactive terminal simulator to test VisKey Engine directly in CLI
 #include "viskey_engine.hpp"

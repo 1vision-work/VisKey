@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKUIKit.h — VisKey macOS UI kit: brand colors (design/tokens.json), fonts,
 // the VisKey mark / app icon drawn with NSBezierPath, and small custom-drawn
 // controls (switch, segmented, buttons, cards, keycaps...).
 // All views are flipped (top-left origin) and draw with dynamic NSColors so
 // light / dark appearance is resolved at draw time.
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 

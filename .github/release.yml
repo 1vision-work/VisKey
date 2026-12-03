@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Categories of the change list GitHub generates for release notes (generate_release_notes in
 # .github/workflows/ci.yml). The release body written by ci.yml links CODE_SIGNING_POLICY.md and PRIVACY.md.
 changelog:

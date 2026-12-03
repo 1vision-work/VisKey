@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VisKey for Windows - view state + painters shared by the live windows and --ui-snapshot
-// (MIT License, 1VISION).
+//.
 #pragma once
 
 #include "widgets.h"

@@ -1,4 +1,6 @@
-// Unit tests for the automatic update check policy (macos/ui/VKUpdatePolicy.hpp). MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// Unit tests for the automatic update check policy (macos/ui/VKUpdatePolicy.hpp).
 
 #include "../macos/ui/VKUpdatePolicy.hpp"
 #include <iostream>

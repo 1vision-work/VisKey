@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Signed-appcast test for the macOS updater (SURequireSignedFeed). MIT License, 1VISION.
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+# Signed-appcast test for the macOS updater (SURequireSignedFeed).
 #
 # Builds a tiny Sparkle host app (tests/macos/sparkle_feed_probe.m) with the same Sparkle keys as
 # macos/Info.plist, but a throwaway EdDSA key made with openssl, and runs one probe check per feed

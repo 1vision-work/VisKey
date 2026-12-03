@@ -1,4 +1,6 @@
-// VKPageMacros.mm — "Gõ tắt" page (design 03). MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKPageMacros.mm — "Gõ tắt" page (design 03).
 
 #import "VKPages.h"
 

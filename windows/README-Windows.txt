@@ -1,6 +1,6 @@
 VisKey cho Windows / VisKey for Windows
 =======================================
-Bộ gõ tiếng Việt Telex/VNI - by 1VISION - MIT License
+Bộ gõ tiếng Việt Telex/VNI - by 1VISION - BSD-3-Clause
 https://github.com/1vision-work/VisKey
 
 
@@ -116,4 +116,5 @@ Screenshots for review: VisKey.exe --ui-snapshot <folder> writes PNGs of
 every screen (no hooks, no tray icon, no registry access) and exits.
 
 
-License: MIT (see LICENSE.txt). Copyright (c) 2026 VisKey Project.
+License: BSD 3-Clause (see LICENSE.txt). Copyright (c) 2026, Ngô Tiến Đạt (1VISION).
+"VisKey" and its logo are trademarks of Ngô Tiến Đạt / 1VISION (see TRADEMARKS.md in the source repository).

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # seed_history.sh — runs in a THROW-AWAY TEST VM ONLY: it edits /etc/hosts and runs a root HTTP
 # server on port 80. Never run it on a real machine. Gives Safari and Chrome a typed-URL history whose host names
 # are Telex key prefixes of corpus words (tooi.test, vieet.test, ...), so their address bars show

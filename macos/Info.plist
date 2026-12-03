@@ -10,6 +10,8 @@
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) 2026, Ngô Tiến Đạt (1VISION). BSD-3-Clause.</string>
     <key>CFBundleIdentifier</key>
     <string>org.viskey.inputmethod</string>
     <key>CFBundleInfoDictionaryVersion</key>

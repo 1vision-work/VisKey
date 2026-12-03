@@ -1,4 +1,6 @@
-// VKUIKit.mm — see VKUIKit.h. MIT License, 1VISION.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VKUIKit.mm — see VKUIKit.h.
 
 #import "VKUIKit.h"
 

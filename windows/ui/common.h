@@ -1,4 +1,6 @@
-// VisKey for Windows - shared declarations for the native UI (MIT License, 1VISION).
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - shared declarations for the native UI.
 // Everything here is written from scratch for VisKey.
 #pragma once
 

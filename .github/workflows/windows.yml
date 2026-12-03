@@ -1,4 +1,6 @@
-# VisKey for Windows: VisKey.exe, portable zip and optional installer. MIT License, 1VISION.
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+# VisKey for Windows: VisKey.exe, portable zip and optional installer.
 # A v* tag also attaches the Windows files to the GitHub pre-release created by ci.yml (same tag).
 name: Windows
 
@@ -120,7 +122,9 @@ jobs:
           $stage = 'dist\stage'
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item build\Release\VisKey.exe $stage\
-          Copy-Item LICENSE $stage\LICENSE.txt
+          # LICENSE.txt as UTF-8 with BOM + CRLF, so Notepad shows the Vietnamese copyright holder correctly.
+          $licText = [IO.File]::ReadAllText("$PWD\LICENSE", [Text.Encoding]::UTF8) -replace "`r?`n", "`r`n"
+          [IO.File]::WriteAllText("$PWD\$stage\LICENSE.txt", $licText, (New-Object System.Text.UTF8Encoding $true))
           # CRLF so old Notepad versions show the text correctly.
           (Get-Content windows\README-Windows.txt -Raw -Encoding utf8) -replace "`r?`n", "`r`n" |
             Set-Content $stage\README-Windows.txt -Encoding utf8 -NoNewline
@@ -151,7 +155,10 @@ jobs:
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
           if (-not (Test-Path $iscc)) { throw 'Inno Setup not available; skipping installer' }
-          & $iscc /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DAppVersionNumeric=${{ steps.version.outputs.numeric }}" "/DSourceExe=$PWD\build\Release\VisKey.exe" "/DRepoRoot=$PWD" "/O$PWD\dist" windows\installer\VisKey.iss
+          # UTF-8 with BOM so the installer's licence page shows the Vietnamese name correctly.
+          $lic = "$PWD\build\LICENSE.txt"
+          [IO.File]::WriteAllText($lic, [IO.File]::ReadAllText("$PWD\LICENSE", [Text.Encoding]::UTF8), (New-Object System.Text.UTF8Encoding $true))
+          & $iscc /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DAppVersionNumeric=${{ steps.version.outputs.numeric }}" "/DSourceExe=$PWD\build\Release\VisKey.exe" "/DRepoRoot=$PWD" "/DLicenseTxt=$lic" "/O$PWD\dist" windows\installer\VisKey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed ($LASTEXITCODE)" }
           $setup = "dist\VisKey-${{ steps.version.outputs.version }}-Windows-Setup.exe"
           if (-not (Test-Path $setup)) { throw "missing $setup" }

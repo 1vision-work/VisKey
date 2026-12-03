@@ -1,4 +1,6 @@
-// VisKey for Windows - resource IDs (MIT License, 1VISION). Shared by VisKey.rc and VisKeyWin.cpp.
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+// VisKey for Windows - resource IDs. Shared by VisKey.rc and VisKeyWin.cpp.
 #pragma once
 
 // Lowest icon ID: Explorer uses it as the application icon.

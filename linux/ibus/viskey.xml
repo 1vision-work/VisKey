@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: BSD-3-Clause
+     Copyright (c) 2026, Ngô Tiến Đạt (1VISION) -->
 <component>
     <name>org.freedesktop.IBus.VisKey</name>
     <description>VisKey Vietnamese Input Method</description>
     <exec>/usr/libexec/ibus-engine-viskey --ibus</exec>
     <version>1.0.0</version>
-    <author>VisKey Project</author>
-    <license>MIT</license>
+    <author>Ngô Tiến Đạt (1VISION)</author>
+    <license>BSD-3-Clause</license>
     <homepage>https://github.com/1vision-work/VisKey</homepage>
     <textdomain>viskey</textdomain>
     <engines>
         <engine>
             <name>viskey</name>
             <language>vi</language>
-            <license>MIT</license>
-            <author>VisKey Project</author>
+            <license>BSD-3-Clause</license>
+            <author>Ngô Tiến Đạt (1VISION)</author>
             <icon>/usr/share/viskey/icons/appicon-1024.svg</icon>
             <layout>us</layout>
             <longname>VisKey (Tiếng Việt)</longname>

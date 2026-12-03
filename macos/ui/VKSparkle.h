@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // VKSparkle.h — in-app updates with Sparkle 2 (download, EdDSA check, replace, relaunch).
 // Sparkle.framework is embedded in Contents/Frameworks by scripts/build_macos_installer.sh and loaded
 // at run time (not linked), so the app still starts when it is missing or cannot load (macOS 11:
 // Sparkle 2.10 needs macOS 12). In that case VKUpdateChecker (VKUpdate.h) stays the update check.
 // Feed, public key and check interval: macos/Info.plist (SUFeedURL, SUPublicEDKey, ...).
-// MIT License, 1VISION.
 
 #import <Cocoa/Cocoa.h>
 

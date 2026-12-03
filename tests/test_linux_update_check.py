@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """Tests for the automatic update check logic of the Linux settings app (stdlib only, no GTK).
 
 Run: python3 tests/test_linux_update_check.py

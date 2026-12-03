@@ -1,6 +1,11 @@
-﻿; Inno Setup script for VisKey for Windows (MIT License, 1VISION).
+﻿; SPDX-License-Identifier: BSD-3-Clause
+; Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+; Inno Setup script for VisKey for Windows.
 ; Optional: the portable zip is the primary download. Built by .github/workflows/windows.yml:
-;   iscc /DAppVersion=1.1.0-beta.5 /DAppVersionNumeric=1.1.0 /DSourceExe=build\Release\VisKey.exe /DRepoRoot=. /Odist windows\installer\VisKey.iss
+;   iscc /DAppVersion=1.1.0-beta.5 /DAppVersionNumeric=1.1.0 /DSourceExe=build\Release\VisKey.exe /DRepoRoot=. /DLicenseTxt=build\LICENSE.txt /Odist windows\installer\VisKey.iss
+; LicenseTxt must be a UTF-8 copy of LICENSE WITH a BOM (Inno Setup shows a BOM-less UTF-8 licence
+; page as mojibake, and LICENSE contains the Vietnamese copyright holder's name). Local builds make it with:
+;   powershell -NoProfile -Command "[IO.File]::WriteAllText('build\LICENSE.txt', [IO.File]::ReadAllText('LICENSE', [Text.Encoding]::UTF8), (New-Object Text.UTF8Encoding $true))"
 ; AppVersion is the output of scripts/viskey_version.sh (the release tag without the leading v),
 ; AppVersionNumeric that of scripts/viskey_version.sh --numeric (for the installer's VERSIONINFO).
 ;
@@ -23,6 +28,12 @@
 #ifndef RepoRoot
   #define RepoRoot "..\.."
 #endif
+; Without /DLicenseTxt (see the header) the BOM-less LICENSE is used and the licence page shows the
+; copyright holder's name garbled.
+#ifndef LicenseTxt
+  #define LicenseTxt RepoRoot + "\LICENSE"
+  #pragma warning "LicenseTxt not set: pass /DLicenseTxt=<UTF-8-with-BOM copy of LICENSE> (see the header of VisKey.iss)"
+#endif
 #ifndef SourceExe
   #define SourceExe RepoRoot + "\build\Release\VisKey.exe"
 #endif
@@ -36,7 +47,7 @@ AppPublisher=1VISION
 AppPublisherURL=https://github.com/1vision-work/VisKey
 AppSupportURL=https://github.com/1vision-work/VisKey/issues
 AppUpdatesURL=https://github.com/1vision-work/VisKey/releases
-AppCopyright=Copyright (c) 2026 VisKey Project (1VISION). MIT License.
+AppCopyright=Copyright (c) 2026, Ngô Tiến Đạt (1VISION). BSD-3-Clause.
 DefaultDirName={autopf}\VisKey
 DefaultGroupName=VisKey
 DisableProgramGroupPage=yes
@@ -44,7 +55,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-LicenseFile={#RepoRoot}\LICENSE
+LicenseFile={#LicenseTxt}
 OutputBaseFilename=VisKey-{#AppVersion}-Windows-Setup
 SetupIconFile={#RepoRoot}\windows\res\VisKey.ico
 Uninstallable=yes
@@ -58,7 +69,7 @@ VersionInfoProductTextVersion={#AppVersion}
 VersionInfoCompany=1VISION
 VersionInfoProductName=VisKey
 VersionInfoDescription=VisKey Setup - Vietnamese input method (Telex/VNI)
-VersionInfoCopyright=Copyright (c) 2026 VisKey Project (1VISION). MIT License.
+VersionInfoCopyright=Copyright (c) 2026, Ngô Tiến Đạt (1VISION). BSD-3-Clause.
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
@@ -74,7 +85,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#LicenseTxt}"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#RepoRoot}\windows\README-Windows.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 
 [InstallDelete]

@@ -21,7 +21,7 @@ lấy từ `design/tokens.json` và `design/icons/*.svg`, kích thước bố c�
 - **Riêng tư.** VisKey không gửi phím gõ đi đâu, không có telemetry. Truy cập mạng duy nhất là kiểm tra cập nhật (tự động
   tối đa 1 lần mỗi 24 giờ khi bật "Tự động kiểm tra cập nhật", hoặc khi người dùng bấm): một yêu cầu GET ẩn danh, chỉ đọc
   metadata công khai của GitHub Releases (mục 3.6).
-- **Viết mới hoàn toàn**, giấy phép MIT. Không dùng mã, tài nguyên hay ý tưởng triển khai của bộ gõ khác.
+- Giấy phép BSD-3-Clause (các bản đến hết v1.1.0-beta.5: MIT). Mã nguồn hiện tại của VisKey được viết độc lập và không chứa mã của Unikey, OpenKey, EVKey, IBus-Bamboo hay Fcitx5-Unikey; các bản thử nghiệm nội bộ ban đầu (10/2026) từng dựa trên OpenKey (GPLv3) và đã được thay thế hoàn toàn.
 
 ## 2. Danh mục màn hình theo nền tảng
 
@@ -115,14 +115,14 @@ Cửa sổ Cài đặt (ảnh 01, 03, 05, 06): sidebar trái rộng 224 pt, nộ
 
 Không có ảnh riêng. Nội dung theo cùng phong cách thẻ: trạng thái quyền Trợ năng (đã cấp / chưa cấp, chấm cam ở sidebar khi
 chưa cấp), nút "Mở Cài đặt hệ thống", đoạn riêng tư giống onboarding ("Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại
-hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép MIT."). Không ánh xạ trường cấu
+hay gửi phím gõ ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép BSD-3-Clause."). Không ánh xạ trường cấu
 hình; đọc `AXIsProcessTrusted()`.
 
 #### Giới thiệu
 
 Không có ảnh macOS riêng; dùng cùng nội dung với Giới thiệu của Linux (ảnh 11): logo, "VisKey", "Bộ gõ tiếng Việt cho
 macOS, Linux & Windows · 1VISION", huy hiệu phiên bản, trạng thái cập nhật, "Liên kết" (Mã nguồn, Báo lỗi, Bản phát hành
-& thay đổi, Giấy phép · MIT), "Chẩn đoán" (đặc thù macOS: quyền Trợ năng, event tap, đường dẫn cấu hình), "Sao chép
+& thay đổi, Giấy phép · BSD-3-Clause), "Chẩn đoán" (đặc thù macOS: quyền Trợ năng, event tap, đường dẫn cấu hình), "Sao chép
 thông tin hệ thống", "Khôi phục toàn bộ cài đặt…".
 
 #### Popover thanh menu (ảnh 02)
@@ -160,7 +160,7 @@ Cửa sổ 800 × 640 pt, panel trái màu primary rộng 300 pt.
   chuyển “aa” thành “â” trong mọi ứng dụng."; danh sách: "1 Bấm **Mở Cài đặt hệ thống** bên dưới", "2 Tìm **VisKey**
   trong danh sách Trợ năng", "3 Bật công tắc" (hình toggle); băng chờ (màu cảnh báo) "Đang chờ quyền… VisKey sẽ tự tiếp tục
   khi bạn bật xong."; ghi chú riêng tư (khiên ngọc) "Mọi xử lý diễn ra trên máy bạn. VisKey không ghi lại hay gửi phím gõ
-  ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép MIT."; nút "Để sau" (chữ), "Quay lại" (viền),
+  ra ngoài, tự nhường quyền khi bạn nhập mật khẩu. Mã nguồn mở, giấy phép BSD-3-Clause."; nút "Để sau" (chữ), "Quay lại" (viền),
   "Mở Cài đặt hệ thống ↗" (chính). Tự chuyển sang bước 3 khi `AXIsProcessTrusted()` trả về true (thăm dò định kỳ).
 - Bước 3 "Gõ thử & hoàn tất": ô gõ thử như trang Chung, nút hoàn tất. Ghi `settings.onboarding_done = true`.
 
@@ -276,7 +276,7 @@ Không có ảnh Linux riêng. Dùng cùng nội dung với trang Gõ tắt macO
 | :--- | :--- | :--- |
 | Logo lớn, tên | "VisKey" / "Bộ gõ tiếng Việt cho macOS, Linux & Windows · 1VISION" | — |
 | Huy hiệu | "1.0.0" · "✓ Đã là phiên bản mới nhất" (màu ngọc) | phiên bản gói; trạng thái từ lần kiểm tra cập nhật gần nhất (tự động hoặc thủ công) |
-| Nhóm "Liên kết" | "Mã nguồn ↗" · "Báo lỗi ↗" · "Bản phát hành & thay đổi ↗" · "Giấy phép" "MIT" | `https://github.com/1vision-work/VisKey`, `/issues`, `/releases`, file `LICENSE` |
+| Nhóm "Liên kết" | "Mã nguồn ↗" · "Báo lỗi ↗" · "Bản phát hành & thay đổi ↗" · "Giấy phép" "BSD-3-Clause" | `https://github.com/1vision-work/VisKey`, `/issues`, `/releases`, file `LICENSE` |
 | Nhóm "Chẩn đoán" | chấm ngọc "Engine IBus" · `viskey · đang chạy` | trạng thái engine IBus |
 | | chấm ngọc "Phiên hiển thị" · `Wayland` | `XDG_SESSION_TYPE` |
 | | chấm cam "Surrounding Text" · "Ứng dụng này không hỗ trợ" | khả năng surrounding text của ô nhập gần nhất |

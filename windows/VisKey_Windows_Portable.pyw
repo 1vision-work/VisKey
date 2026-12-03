@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
 VisKey for Windows — Zero-Compile Portable Edition (Win32 ctypes + Tkinter GUI)
 Runs directly on Windows 10 / Windows 11 using standard Python without needing a C++ compiler!

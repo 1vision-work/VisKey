@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 // Typing regression suite (C++ engine, used by macOS + Windows).
 //
 // Replays every case of tests/data/typing_regression.tsv key by key and applies the
