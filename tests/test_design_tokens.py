@@ -31,17 +31,18 @@ REQUIRED_PLATFORM = {
 
 # VKTheme (macos/ui/VKUIKit.mm) colors that must equal a tokens.json role, light and dark.
 # Not listed on purpose: VKTheme.surface (dark #16181C, an inset well inside a group-bg card, where the token's
-# #1F2226 would vanish) and helper tints that have no token (sidebarBg, hoverBg, accentTint, ...).
+# #1F2226 would vanish) and helper tints that have no token (sidebarBg, hoverBg, warningTint, ...).
 MACOS_THEME_ROLES = {
     "windowBg": "window-bg", "groupBg": "group-bg", "separator": "separator", "text": "text",
     "textSecondary": "text-secondary", "primary": "primary", "primaryFill": "primary-fill",
     "primaryTint": "primary-tint", "sidebarSelected": "sidebar-selected", "accentText": "accent-text",
-    "accentGraphic": "accent-graphic", "warning": "warning", "error": "error", "controlBg": "control-bg",
+    "accentGraphic": "accent-graphic", "accentTint": "accent-tint", "warning": "warning", "error": "error", "controlBg": "control-bg",
     "controlBorder": "control-border", "toggleOff": "toggle-off",
 }
 VKUIKIT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "macos", "ui", "VKUIKit.mm")
 # Contrast keys: background role in tokens, or "on-primary" (white text on the role itself).
-CONTRAST_BACKGROUNDS = {"bg": ("semantic", "bg"), "surface": ("semantic", "surface")}
+CONTRAST_BACKGROUNDS = {"bg": ("semantic", "bg"), "surface": ("semantic", "surface"),
+                        "accent-tint": ("ui", "accent-tint")}
 AA_TEXT = 4.5
 
 failures = []
