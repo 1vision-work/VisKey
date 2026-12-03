@@ -6,7 +6,8 @@
 #
 # The tarball is checked against the SHA-256 pinned below (the digest GitHub lists for the asset);
 # a mismatch is an error and nothing is extracted. Nothing is committed: .deps/ is git-ignored.
-# Bump SPARKLE_VERSION + SPARKLE_SHA256 together (gh api repos/sparkle-project/Sparkle/releases/tags/<v>
+# Bump SPARKLE_VERSION + SPARKLE_SHA256 together (and update THIRD_PARTY_NOTICES.md: the build checks
+# that it contains the new LICENSE verbatim) (gh api repos/sparkle-project/Sparkle/releases/tags/<v>
 # shows the asset digest), then rebuild and run the release test in VISKEY_BUILD_GUIDE.md.
 set -euo pipefail
 

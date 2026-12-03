@@ -25,7 +25,7 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `Install_macOS.command` | File chạy tự động bằng cú nhấp đúp chuột trên macOS để test, build `VisKey.app` và tạo bộ cài `.dmg`. |
 | `scripts/build_macos_installer.sh` | Script build chuyên sâu cho macOS: biên dịch Universal Binary (`arm64` + `x86_64`), ký `codesign`, đóng gói `.dmg`. |
 | `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), ký `.zip` cho Sparkle và tạo `appcast.xml`, chạy trên máy người ký (mục 3.5, 3.6). |
-| `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6). |
+| `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6); giấy phép của Sparkle nằm trong `THIRD_PARTY_NOTICES.md` và được đóng kèm app. |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
 | `ibus-viskey_<phiên bản>_all.deb` | File cài đặt `.deb` đã được đóng gói sẵn cho họ Debian/Ubuntu. |

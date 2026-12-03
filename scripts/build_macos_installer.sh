@@ -66,8 +66,15 @@ if [[ "${VISKEY_NO_SPARKLE:-0}" != 1 ]]; then
     # Headers are only needed to compile; they are not shipped.
     rm -rf "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B/"{Headers,PrivateHeaders,Modules} \
            "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/"{Headers,PrivateHeaders,Modules}
-    # Sparkle's license (MIT-style) must ship with the copies of the framework.
-    cp "$SPARKLE_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/Sparkle-LICENSE.txt"
+    # Sparkle's license (MIT, plus the external licenses it lists) ships with every copy of the
+    # framework: THIRD_PARTY_NOTICES.md must contain the fetched LICENSE verbatim.
+    python3 -I - "$SPARKLE_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" <<'PY' || exit 1
+import sys
+lic = open(sys.argv[1], encoding="utf-8").read().strip()
+if lic not in open(sys.argv[2], encoding="utf-8").read():
+    sys.exit("error: THIRD_PARTY_NOTICES.md does not contain Sparkle's LICENSE (Sparkle version bumped?)")
+PY
+    cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_NOTICES.md"
     SPARKLE_CFLAGS=(-F "$SPARKLE_DIR")
     echo " -> Sparkle: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SPARKLE_DIR/Sparkle.framework/Resources/Info.plist")"
 fi

@@ -46,6 +46,18 @@ class AppcastTest(unittest.TestCase):
         self.assertEqual(enc.get(SP + "edSignature"), "c2ln")
         self.assertEqual(enc.get("length"), "123")
 
+    def test_published_feed_without_items(self):
+        # The feed on the 'appcast' branch starts as a channel with no items.
+        with open(self.feed, "w", encoding="utf-8") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                    '<rss version="2.0" xmlns:sparkle="%s" xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
+                    '  <channel>\n    <title>VisKey</title>\n    <description>VisKey macOS updates</description>\n'
+                    '  </channel>\n</rss>\n' % sa.SPARKLE_NS)
+        self.add("1.1.0-beta.6", 70)
+        root = ET.parse(self.feed).getroot()
+        self.assertEqual(root.find("channel").findtext("description"), "VisKey macOS updates")
+        self.assertEqual([i.findtext(SP + "version") for i in self.items()], ["70"])
+
     def test_stable_has_no_channel_and_order_newest_first(self):
         self.add("1.1.0-beta.6", 70)
         self.add("1.1.0", 80)
