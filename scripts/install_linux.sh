@@ -34,6 +34,13 @@ else
     sudo mkdir -p /usr/share/viskey/icons
     sudo cp -r "$ROOT_DIR/linux/ibus/icons/hicolor" /usr/share/viskey/icons/
     sudo cp "$ROOT_DIR/design/icons/appicon-1024.svg" /usr/share/viskey/icons/
+    # App icon in the system theme (Settings window, docks): SVG + rasters from scripts/gen-brand-assets.sh.
+    sudo install -D -m 0644 "$ROOT_DIR/design/icons/appicon-1024.svg" /usr/share/icons/hicolor/scalable/apps/org.viskey.Settings.svg
+    for png in "$ROOT_DIR"/linux/ibus/icons/hicolor/*x*/apps/org.viskey.Settings.png; do
+        size_dir="$(basename "$(dirname "$(dirname "$png")")")"
+        sudo install -D -m 0644 "$png" "/usr/share/icons/hicolor/$size_dir/apps/org.viskey.Settings.png"
+    done
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && sudo gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
     sudo cp "$ROOT_DIR/linux/ibus/viskey.xml" /usr/share/ibus/component/
     sudo tee /usr/libexec/ibus-engine-viskey >/dev/null <<'EOF'
 #!/usr/bin/env bash

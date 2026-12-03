@@ -76,9 +76,9 @@ DEMO_NEWER_VERSION = "%d.%d.0" % (_v[0], _v[1] + 1)
 # Brand colours from design/tokens.json (light / dark).
 BRAND = {
     False: {"accent": "#3044D6", "accent_fill": "#3044D6", "tint": "#E6E9FF", "jade": "#3FE0C0",
-            "jade_text": "#0B7F6D", "jade_graphic": "#14B89A", "warning": "#B45309", "error": "#C2302A"},
+            "jade_text": "#0B7B6A", "jade_tint": "#D5F8F0", "jade_graphic": "#14B89A", "warning": "#B45309", "error": "#C2302A"},
     True: {"accent": "#8193FF", "accent_fill": "#4C60F5", "tint": "#262D6B", "jade": "#3FE0C0",
-           "jade_text": "#3FE0C0", "jade_graphic": "#3FE0C0", "warning": "#F5A65B", "error": "#FF8A80"},
+           "jade_text": "#3FE0C0", "jade_tint": "#103A34", "jade_graphic": "#3FE0C0", "warning": "#F5A65B", "error": "#FF8A80"},
 }
 
 CSS_TEMPLATE = """
@@ -102,7 +102,7 @@ $root_vars
                border-radius: 6px; padding: 2px 8px; }
 .viskey-pill { border-radius: 99px; padding: 5px 14px; font-weight: 700; }
 .viskey-pill-version { background-color: alpha(@accent_bg_color, 0.18); color: @accent_color; }
-.viskey-pill-ok { background-color: alpha($jade, 0.16); color: $jade_text; }
+.viskey-pill-ok { background-color: $jade_tint; color: $jade_text; }  /* tokens accent-tint: 4.57:1 / 7.53:1 */
 .viskey-pill-warn { background-color: alpha($warning, 0.16); color: $warning; }
 .viskey-pill-new { background-color: alpha(@accent_bg_color, 0.18); color: @accent_color; }
 .viskey-dot { border-radius: 99px; min-width: 8px; min-height: 8px; }

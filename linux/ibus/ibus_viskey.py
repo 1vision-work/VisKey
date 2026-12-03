@@ -20,6 +20,12 @@ elif os.path.isdir("/usr/share/viskey/core"):
 
 from viskey_engine import EngineConfig, VisKeyEngine
 
+# Brand app icon for the IBus panel / input source menu (design/icons/appicon-1024.svg, installed by the .deb
+# and scripts/install_linux.sh); a source checkout falls back to the repo copy, then to the stock icon.
+ENGINE_ICON = next((p for p in ("/usr/share/viskey/icons/appicon-1024.svg",
+                                os.path.normpath(os.path.join(SCRIPT_DIR, "..", "..", "design", "icons", "appicon-1024.svg")))
+                    if os.path.isfile(p)), "input-keyboard")
+
 try:
     import viskey_settings_model as settings_model
 except ImportError:  # the engine must keep working even without the settings helpers
@@ -77,7 +83,7 @@ if IBus is not None:
                 key="InputMode",
                 prop_type=IBus.PropType.TOGGLE,
                 label=IBus.Text.new_from_string("Tiếng Việt (VI)"),
-                icon="input-keyboard",
+                icon=ENGINE_ICON,
                 tooltip=IBus.Text.new_from_string("Bật/Tắt gõ Tiếng Việt"),
                 sensitive=True,
                 visible=True,

@@ -138,7 +138,7 @@ Theme MakeLight() {
     t.toggleOffKnob = Rgb(0x4B515C);
     t.toggleOnKnob = Rgb(0xFFFFFF);
     t.jade = Rgb(0x14B89A);
-    t.jadeText = Rgb(0x0B7F6D);
+    t.jadeText = Rgb(0x0B7B6A);  // tokens accent-text: AA on jadeTint
     t.jadeTint = Rgb(0xD5F8F0);
     t.warning = Rgb(0xB45309);
     t.warningTint = Rgb(0xFFF4E6);

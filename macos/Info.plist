@@ -6,6 +6,10 @@
     <string>vi</string>
     <key>CFBundleExecutable</key>
     <string>VisKey</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>org.viskey.inputmethod</string>
     <key>CFBundleInfoDictionaryVersion</key>

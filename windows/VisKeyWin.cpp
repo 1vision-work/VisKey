@@ -36,6 +36,7 @@
 #include "ui/common.h"
 #include "ui/views.h"
 #include "ui/update_policy.h"
+#include "res/resource.h"
 
 static const ULONG_PTR kVisKeyEventMagic = 0x564B5821;
 static const UINT kTrayId = 1;
@@ -61,8 +62,9 @@ static HWND g_hHostWnd = nullptr;  // hidden window owning the tray icon
 static HHOOK g_hKeyboardHook = nullptr;
 static HHOOK g_hMouseHook = nullptr;
 static NOTIFYICONDATAW g_nid = {};
-static HICON g_iconVi = nullptr;
-static HICON g_iconEn = nullptr;
+// Tray icons from design/icons/menubar-{vi,en,off}.svg (windows/res/tray-*.ico, scripts/gen-brand-assets.sh):
+// [state: 0 VI, 1 EN, 2 off][taskbar: 0 light, 1 dark]. Resource IDs in windows/res/VisKey.rc.
+static HICON g_trayIcons[3][2] = {};
 static UINT g_taskbarCreatedMsg = 0;
 static bool g_uiAvailable = false;
 static bool g_ignoreNextTrayUp = false;
@@ -156,61 +158,47 @@ static void ResetEngine() {
 
 // ---------------------------------------------------------------------------------------------
 // Tray icon
-static HICON MakeGrayIcon(HICON src) {
-    ICONINFO ii = {};
-    if (!src || !GetIconInfo(src, &ii)) return nullptr;
-    HICON result = nullptr;
-    BITMAP bm = {};
-    if (ii.hbmColor && GetObjectW(ii.hbmColor, sizeof(bm), &bm)) {
-        int w = bm.bmWidth, h = bm.bmHeight;
-        BITMAPINFO bi = {};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        std::vector<DWORD> px((size_t)w * h);
-        HDC dc = GetDC(nullptr);
-        if (GetDIBits(dc, ii.hbmColor, 0, (UINT)h, px.data(), &bi, DIB_RGB_COLORS)) {
-            for (DWORD& p : px) {
-                DWORD a = p >> 24, r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
-                DWORD gray = (r * 30 + g * 59 + b * 11) / 100;
-                gray = (gray + 0x90) / 2;  // lighter grey reads as "off" on light and dark taskbars
-                p = (a << 24) | (gray << 16) | (gray << 8) | gray;
-            }
-            void* bits = nullptr;
-            HBITMAP color = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (color && bits) {
-                memcpy(bits, px.data(), px.size() * sizeof(DWORD));
-                ICONINFO ni = {};
-                ni.fIcon = TRUE;
-                ni.hbmMask = ii.hbmMask;
-                ni.hbmColor = color;
-                result = CreateIconIndirect(&ni);
-            }
-            if (color) DeleteObject(color);
-        }
-        ReleaseDC(nullptr, dc);
+static bool TaskbarIsLight() {
+    DWORD value = 0, size = sizeof(value);
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 0, KEY_READ, &key) == ERROR_SUCCESS) {
+        if (RegQueryValueExW(key, L"SystemUsesLightTheme", nullptr, nullptr, reinterpret_cast<LPBYTE>(&value), &size) != ERROR_SUCCESS) value = 0;
+        RegCloseKey(key);
     }
-    if (ii.hbmColor) DeleteObject(ii.hbmColor);
-    if (ii.hbmMask) DeleteObject(ii.hbmMask);
-    return result;
+    return value != 0;  // missing value: Windows 10 / 11 default dark taskbar
+}
+
+static void FreeTrayIcons() {
+    for (auto& row : g_trayIcons)
+        for (HICON& icon : row) {
+            if (icon) DestroyIcon(icon);
+            icon = nullptr;
+        }
 }
 
 static void LoadTrayIcons() {
+    FreeTrayIcons();
     int cx = GetSystemMetrics(SM_CXSMICON), cy = GetSystemMetrics(SM_CYSMICON);
-    g_iconVi = static_cast<HICON>(LoadImageW(g_hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, cx, cy, 0));
-    if (!g_iconVi) g_iconVi = LoadIconW(nullptr, IDI_APPLICATION);
-    g_iconEn = MakeGrayIcon(g_iconVi);
-    if (!g_iconEn) g_iconEn = g_iconVi;
+    for (int state = 0; state < 3; state++)
+        for (int theme = 0; theme < 2; theme++) {
+            HICON icon = static_cast<HICON>(LoadImageW(g_hInst, MAKEINTRESOURCEW(IDI_TRAY_VI_LIGHT + state * 2 + theme), IMAGE_ICON, cx, cy, 0));
+            if (!icon) icon = static_cast<HICON>(LoadImageW(g_hInst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, cx, cy, 0));
+            g_trayIcons[state][theme] = icon;
+        }
+}
+
+static HICON CurrentTrayIcon() {
+    int state = !g_model.hooksActive ? 2 : (g_model.vietnamese ? 0 : 1);
+    HICON icon = g_trayIcons[state][TaskbarIsLight() ? 0 : 1];
+    return icon ? icon : LoadIconW(nullptr, IDI_APPLICATION);
 }
 
 static void UpdateTrayTooltip() {
     if (g_model.snapshot || !g_nid.hWnd) return;
-    std::wstring tip = g_model.vietnamese ? (g_model.vni ? L"VisKey — Tiếng Việt (VNI)" : L"VisKey — Tiếng Việt (Telex)") : L"VisKey — Tiếng Anh";
+    std::wstring tip = !g_model.hooksActive ? L"VisKey — chưa nhận phím"
+                     : g_model.vietnamese ? (g_model.vni ? L"VisKey — Tiếng Việt (VNI)" : L"VisKey — Tiếng Việt (Telex)") : L"VisKey — Tiếng Anh";
     wcsncpy_s(g_nid.szTip, tip.c_str(), _TRUNCATE);
-    g_nid.hIcon = g_model.vietnamese ? g_iconVi : g_iconEn;
+    g_nid.hIcon = CurrentTrayIcon();
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
 }
 
@@ -220,7 +208,7 @@ static void AddTrayIcon() {
     g_nid.uID = kTrayId;
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = vk::WM_VK_TRAYICON;
-    g_nid.hIcon = g_model.vietnamese ? g_iconVi : g_iconEn;
+    g_nid.hIcon = CurrentTrayIcon();
     wcscpy_s(g_nid.szTip, L"VisKey");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
     UpdateTrayTooltip();
@@ -658,6 +646,14 @@ static LRESULT CALLBACK HostWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         return 0;
     }
     switch (msg) {
+    case WM_SETTINGCHANGE:
+        // Taskbar light/dark switch: pick the matching tray glyph.
+        if (lParam && lstrcmpiW(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) UpdateTrayTooltip();
+        break;
+    case WM_DPICHANGED:
+        LoadTrayIcons();
+        UpdateTrayTooltip();
+        break;
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case ID_TRAY_TOGGLE: vk::SetVietnamese(!g_model.vietnamese); break;
@@ -756,6 +752,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     g_hKeyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, GetModuleHandleW(nullptr), 0);
     g_hMouseHook    = SetWindowsHookExW(WH_MOUSE_LL,    LowLevelMouseProc,    GetModuleHandleW(nullptr), 0);
     g_model.hooksActive = g_hKeyboardHook != nullptr;
+    UpdateTrayTooltip();  // off glyph when the keyboard hook could not be installed
 
     // Automatic update check (if enabled): first look 30 s after startup, never more than once a day.
     if (g_hHostWnd) SetTimer(g_hHostWnd, kUpdateTimer, kUpdateFirstDelayMs, nullptr);

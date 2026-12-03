@@ -65,7 +65,18 @@ if(APPLE)
         macos/ui/VKOnboarding.mm
         macos/ui/VKUpdate.mm
     )
-    add_executable(VisKey MACOSX_BUNDLE ${VISKEY_MACOS_SOURCES})
+    # Brand resources built by scripts/gen-brand-assets.sh (also copied by scripts/build_macos_installer.sh).
+    set(VISKEY_MACOS_RESOURCES
+        macos/Resources/AppIcon.icns
+        macos/Resources/menubar-vi.png
+        macos/Resources/menubar-vi@2x.png
+        macos/Resources/menubar-en.png
+        macos/Resources/menubar-en@2x.png
+        macos/Resources/menubar-off.png
+        macos/Resources/menubar-off@2x.png
+    )
+    set_source_files_properties(${VISKEY_MACOS_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    add_executable(VisKey MACOSX_BUNDLE ${VISKEY_MACOS_SOURCES} ${VISKEY_MACOS_RESOURCES})
     set_target_properties(VisKey PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist"
         COMPILE_FLAGS "-fobjc-arc"

@@ -68,6 +68,7 @@ if [ -z "$APP" ]; then
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp "$ROOT/macos/Info.plist" "$APP/Contents/Info.plist"
+  cp "$ROOT"/macos/Resources/AppIcon.icns "$ROOT"/macos/Resources/menubar-*.png "$APP/Contents/Resources/"
   nice -n 10 clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=11.0 \
     "$ROOT"/macos/VisKeyApp.mm "$ROOT"/macos/ui/*.mm \
     -framework Cocoa -framework ApplicationServices -framework Carbon -o "$APP/Contents/MacOS/VisKey"

@@ -40,6 +40,8 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 cp "$ROOT_DIR/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+# App icon + menu bar images (scripts/gen-brand-assets.sh); keep in sync with VISKEY_MACOS_RESOURCES in CMakeLists.txt.
+cp "$ROOT_DIR"/macos/Resources/AppIcon.icns "$ROOT_DIR"/macos/Resources/menubar-*.png "$APP_BUNDLE/Contents/Resources/"
 # Shown in the app (Settings sidebar, About, update check) and in Finder.
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_VER_NUMERIC" "$APP_BUNDLE/Contents/Info.plist"
