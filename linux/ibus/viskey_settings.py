@@ -1035,11 +1035,11 @@ if HAVE_GTK:
             state = dict(self.update_state)
             state_path = self._update_state_path
 
-            def worker():
-                result, new_state = model.run_update_check(VERSION, state, state_path)
+            def done(result, new_state):
                 GLib.idle_add(self._on_update_finished, result, new_state)
 
-            threading.Thread(target=worker, daemon=True).start()
+            threading.Thread(target=update_check_worker, args=(state, state_path, done),
+                             daemon=True).start()
 
         def _on_update_finished(self, result, state):
             self._checking = False
@@ -1498,6 +1498,17 @@ if HAVE_GTK:
             self.app.release()
             self.app.quit()
             return False
+
+
+def update_check_worker(state, state_path, done):
+    """Body of the update-check thread. done(result, new_state) is always called exactly once,
+    even if the check dies, so the window's _checking flag and spinner are always reset."""
+    result = model.UpdateResult("error", message=model.UPDATE_CHECK_ABORTED)
+    new_state = state
+    try:
+        result, new_state = model.run_update_check_guarded(VERSION, state, state_path)
+    finally:
+        done(result, new_state)
 
 
 def _parse_args(argv):

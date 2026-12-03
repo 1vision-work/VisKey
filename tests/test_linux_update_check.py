@@ -16,6 +16,12 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, "linux", "ibus"))
 
 import viskey_settings_model as model  # noqa: E402
 
+try:
+    import tkinter  # noqa: F401
+    _HAVE_TK = True
+except ImportError:
+    _HAVE_TK = False
+
 DAY = 24 * 3600
 NOW = 1_800_000_000
 
@@ -111,6 +117,13 @@ class VersionPrecedenceTests(unittest.TestCase):
         self.assertEqual(model.version_to_notify(state, "1.1.0-beta.5"), "1.1.0-beta.6")
         state["last_notified_version"] = "1.1.0-beta.6"
         self.assertIsNone(model.version_to_notify(state, "1.1.0-beta.5"))
+
+    def test_parse_trims_only_ascii_blanks_like_the_cpp_parsers(self):
+        # macOS/Windows trim " \t\r\n" only; \f, \v and non-ASCII digits are not versions.
+        self.assertEqual(model.format_version("\t1.2.3\r\n"), "1.2.3")
+        for text in ("1.2.3\f", "\v1.2.3", "1.2.3\x1c", "1.2.3\u00a0", "\u0661.2.3"):
+            with self.subTest(text=text):
+                self.assertIsNone(model.parse_semver(text))
 
     def test_parse_version_keeps_the_numeric_core(self):
         self.assertEqual(model.parse_version("v1.1.0-beta.6+b"), (1, 1, 0))
@@ -342,6 +355,142 @@ class SharedCheckTests(unittest.TestCase):
 
     def test_state_lives_outside_the_engine_config(self):
         self.assertNotEqual(os.path.dirname(model.UPDATE_STATE_PATH), model.CONFIG_DIR)
+
+
+class UnexpectedFailureTests(unittest.TestCase):
+    """Any failure of the check must end as an "error" result and reset the UI's checking state."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self._tmp.name, "update_check.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def check_raising(self, exc):
+        def fetch(_version):
+            raise exc
+        return model.check_for_update("1.0.0", fetch=fetch)
+
+    def test_http_client_errors_are_reported(self):
+        import http.client
+        for exc in (http.client.IncompleteRead(b"[{"), http.client.BadStatusLine("garbage"),
+                    http.client.RemoteDisconnected("closed")):
+            result = self.check_raising(exc)
+            self.assertEqual(result.status, "error", exc)
+            self.assertEqual(result.message, "Không kết nối được tới GitHub", exc)
+
+    def test_bad_payloads_are_reported(self):
+        deep = "[" * 200_000 + "]" * 200_000
+
+        def fetch_deep(_version):
+            return json.loads(deep)
+
+        def fetch_bad_utf8(_version):
+            return json.loads(b"\xff\xfe[".decode("utf-8"))
+
+        for fetch in (fetch_deep, fetch_bad_utf8):
+            result = model.check_for_update("1.0.0", fetch=fetch)
+            self.assertEqual(result.status, "error", fetch.__name__)
+            self.assertEqual(result.message, "Dữ liệu phản hồi không hợp lệ", fetch.__name__)
+
+    def test_any_other_exception_is_an_error_result(self):
+        result = self.check_raising(KeyError("boom"))
+        self.assertEqual(result.status, "error")
+        self.assertIn("KeyError", result.message)
+
+    def test_guarded_run_never_raises(self):
+        orig = model.run_update_check
+
+        def crash(*_args, **_kwargs):
+            raise RuntimeError("boom")
+
+        model.run_update_check = crash
+        try:
+            result, state = model.run_update_check_guarded("1.0.0", {"last_attempt": 5}, self.path)
+        finally:
+            model.run_update_check = orig
+        self.assertEqual(result.status, "error")
+        self.assertIn("RuntimeError", result.message)
+        self.assertEqual(state, {"last_attempt": 5})
+
+    def _with_crashing_run(self, exc):
+        orig = model.run_update_check
+
+        def crash(*_args, **_kwargs):
+            raise exc
+
+        model.run_update_check = crash
+        self.addCleanup(setattr, model, "run_update_check", orig)
+
+    def test_gtk_worker_always_reports_back(self):
+        import viskey_settings
+        for exc in (RuntimeError("boom"), RecursionError(), SystemExit(1)):
+            self._with_crashing_run(exc)
+            calls = []
+            try:
+                viskey_settings.update_check_worker({"a": 1}, self.path,
+                                                    lambda r, st: calls.append((r, st)))
+            except BaseException as e:  # a BaseException still propagates, after done()
+                self.assertIs(e, exc)
+            self.assertEqual(len(calls), 1, exc)
+            self.assertEqual(calls[0][0].status, "error")
+            self.assertEqual(calls[0][1], {"a": 1})
+
+    @unittest.skipUnless(_HAVE_TK, "tkinter not available")
+    def test_tk_check_button_is_reset_after_a_crash(self):
+        import threading
+        import viskey_settings_tk as tkapp
+
+        class Widget:
+            def __init__(self):
+                self.states, self.text = [], None
+
+            def state(self, s):
+                self.states.append(s)
+
+            def configure(self, text=None):
+                self.text = text
+
+        class Root:
+            def __init__(self):
+                self.pending = []
+
+            def after(self, _ms, fn):
+                self.pending.append(fn)
+
+        class FakeApp:
+            pass
+
+        warnings = []
+        orig_box = tkapp.messagebox
+        tkapp.messagebox = type("MB", (), {"showwarning": staticmethod(lambda *a: warnings.append(a))})
+        self.addCleanup(setattr, tkapp, "messagebox", orig_box)
+        orig_save = model.save_update_state
+        model.save_update_state = lambda *a, **k: None
+        self.addCleanup(setattr, model, "save_update_state", orig_save)
+
+        for crash in (RuntimeError("boom"), SystemExit(1)):
+            self._with_crashing_run(crash)
+            app = FakeApp()
+            app.update_btn, app.update_label, app.root = Widget(), Widget(), Root()
+            app.update_state = model.default_update_state()
+            warnings.clear()
+            orig_hook = threading.excepthook
+            threading.excepthook = lambda _args: None  # the SystemExit case kills the thread
+            try:
+                tkapp.VisKeySettingsApp.on_check_update(app)
+                for _ in range(500):
+                    if not app.root.pending:
+                        break
+                    fn = app.root.pending.pop(0)
+                    time.sleep(0.01)
+                    fn()
+            finally:
+                threading.excepthook = orig_hook
+            self.assertFalse(app.root.pending, crash)
+            self.assertEqual(app.update_btn.states, [["disabled"], ["!disabled"]], crash)
+            self.assertEqual(len(warnings), 1, crash)
 
 
 class FormatLastCheckTests(unittest.TestCase):

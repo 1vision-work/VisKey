@@ -412,10 +412,10 @@ def pid_alive(pid) -> bool:
 # Versions & update check (manual button + optional automatic check, same request)
 # ---------------------------------------------------------------------------
 _SEMVER_RE = re.compile(
-    r"^\s*[vV]?(\d+(?:\.\d+){0,2})"                     # 1 / 1.2 / 1.2.3
+    r"[ \t\r\n]*[vV]?([0-9]+(?:\.[0-9]+){0,2})"            # 1 / 1.2 / 1.2.3
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"           # -beta.5 (pre-release)
-    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\s*$",      # +build.7 (ignored)
-    re.ASCII)
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?[ \t\r\n]*",  # +build.7 (ignored)
+    re.ASCII)  # only " \t\r\n" is trimmed, like the macOS/Windows parsers (no \f, \v)
 
 
 def parse_semver(text):
@@ -425,7 +425,7 @@ def parse_semver(text):
     pre-release identifiers become ints. Same rules as macOS and Windows."""
     if not isinstance(text, str):
         return None
-    m = _SEMVER_RE.match(text)
+    m = _SEMVER_RE.fullmatch(text)
     if not m:
         return None
     core = [int(p) for p in m.group(1).split(".")]
@@ -523,6 +523,7 @@ def fetch_releases(current_version: str, timeout: float = 8.0, url: str = RELEAS
 
 
 def check_for_update(current_version: str, fetch=fetch_releases) -> UpdateResult:
+    import http.client
     import socket
     import urllib.error
     try:
@@ -539,9 +540,19 @@ def check_for_update(current_version: str, fetch=fetch_releases) -> UpdateResult
         return UpdateResult("error", message="Không kết nối được tới GitHub")
     except ValueError:
         return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
-    except OSError:
+    except (OSError, http.client.HTTPException):
+        # RemoteDisconnected is both; IncompleteRead / BadStatusLine are HTTPException only.
         return UpdateResult("error", message="Không kết nối được tới GitHub")
-    return evaluate_releases(current_version, releases)
+    except RecursionError:  # deeply nested JSON
+        return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
+    except Exception as e:  # never let the UI worker thread die without a result
+        logging.getLogger(__name__).debug("update check failed", exc_info=True)
+        return UpdateResult("error", message="Lỗi không mong đợi: %s" % type(e).__name__)
+    try:
+        return evaluate_releases(current_version, releases)
+    except Exception:
+        logging.getLogger(__name__).debug("could not evaluate releases", exc_info=True)
+        return UpdateResult("error", message="Dữ liệu phản hồi không hợp lệ")
 
 
 # Automatic check: throttle + "notify once per version" state.
@@ -671,6 +682,21 @@ def run_update_check(current_version: str, state: dict, state_path=UPDATE_STATE_
     except OSError:
         pass
     return result, state
+
+
+UPDATE_CHECK_ABORTED = "Kiểm tra cập nhật bị dừng giữa chừng"
+
+
+def run_update_check_guarded(current_version: str, state: dict, state_path=UPDATE_STATE_PATH):
+    """run_update_check() for UI worker threads: never raises.
+
+    The UI only leaves its "checking…" state when the worker hands back a result, so an
+    unexpected exception must become an "error" result instead of killing the thread."""
+    try:
+        return run_update_check(current_version, state, state_path)
+    except Exception as e:
+        logging.getLogger(__name__).debug("update check crashed", exc_info=True)
+        return UpdateResult("error", message="Lỗi không mong đợi: %s" % type(e).__name__), dict(state)
 
 
 def format_last_check(state: dict, now=None) -> str:
