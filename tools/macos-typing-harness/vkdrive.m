@@ -296,10 +296,15 @@ static CGEventRef dumpCb(CGEventTapProxy proxy, CGEventType type, CGEventRef e, 
 // Depth-first search under `el` for the first element with AXRole == role (bounded depth).
 static AXUIElementRef findRole(AXUIElementRef el, CFStringRef role, int depth) {
   if (depth > 25) return NULL;
-  CFTypeRef r = NULL;
+  CFTypeRef r = NULL, sr = NULL;
   if (AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &r) == kAXErrorSuccess && r) {
     bool match = CFEqual(r, role);
     CFRelease(r);
+    // never a password field (same role, AXSecureTextField subrole): typing there turns on secure input
+    if (match && AXUIElementCopyAttributeValue(el, kAXSubroleAttribute, &sr) == kAXErrorSuccess && sr) {
+      if (CFEqual(sr, kAXSecureTextFieldSubrole)) match = false;
+      CFRelease(sr);
+    }
     if (match) { CFRetain(el); return el; }
   }
   CFTypeRef kids = NULL;
