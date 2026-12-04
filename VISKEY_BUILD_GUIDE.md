@@ -25,6 +25,8 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `Install_macOS.command` | File chạy tự động bằng cú nhấp đúp chuột trên macOS để test, build `VisKey.app` và tạo bộ cài `.dmg`. |
 | `scripts/build_macos_installer.sh` | Script build chuyên sâu cho macOS: biên dịch Universal Binary (`arm64` + `x86_64`), ký `codesign`, đóng gói `.dmg`. |
 | `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), ký `.zip` cho Sparkle và tạo `appcast.xml`, chạy trên máy người ký (mục 3.5, 3.6). |
+| `scripts/release_notes.sh` | In ghi chú release (VI+EN: macOS đã ký + notarize + Sparkle, Windows chưa ký, Linux) cho một tag; CI và `publish.sh` dùng chung, ai tạo release trước thì ghi (mục 3.6). |
+| `scripts/release_create.sh` | Tạo release GitHub của một tag nếu chưa có (tiêu đề, ghi chú, cờ pre-release như `publish.sh`), dùng trong job release của `ci.yml` và `windows.yml`; release đã có thì giữ nguyên (mục 3.6). |
 | `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6); giấy phép của Sparkle nằm trong `THIRD_PARTY_NOTICES.md` và được đóng kèm app. |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
@@ -180,9 +182,23 @@ git push origin appcast && git switch master
 2. Ký `VisKey-<phiên bản>-macOS.zip` bằng `sign_update` (khóa trong keychain), tự kiểm tra lại chữ ký.
 3. Tải appcast đang phát hành (hoặc `--appcast FILE`; chữ ký cũ trong file bị bỏ), thêm/thay mục của phiên bản này (`sparkle:version` = số build, `shortVersionString`, `minimumSystemVersion`, `fullReleaseNotesLink` = trang release, `channel` beta nếu là pre-release, ghi chú Markdown từ `--notes FILE` nếu có) và ghi `appcast.xml`. Script từ chối nếu số build không lớn hơn mọi bản đã có trong feed.
 4. Ký **chính file `appcast.xml`** bằng `sign_update` (chữ ký nhúng vào file) và kiểm tra lại (`sign_update --verify`).
-5. **Không tải gì lên**: ghi `publish.sh` (script bash, in ra màn hình) để chủ repo xem lại rồi chạy `bash publish.sh`: tải `.dmg` + `.zip` lên release của tag (thay bản `.dmg` chưa ký do CI tạo, hoặc tạo release nếu chưa có), kiểm tra SHA-256 của `.zip` đã tải lên (sai thì dừng, không đẩy appcast), rồi cập nhật `appcast.xml` trên nhánh `appcast` qua `gh api -X PUT .../contents/appcast.xml`. Chạy bằng `bash`, không phải `zsh`.
+5. **Không tải gì lên**: ghi `release-notes.md` (ghi chú release VI+EN, từ `scripts/release_notes.sh`) và `publish.sh` (script bash, in ra màn hình) để chủ repo xem lại rồi chạy `bash publish.sh`: tải `.dmg` + `.zip` lên release của tag (tạo release với `release-notes.md` nếu chưa có), kiểm tra SHA-256 của `.zip` đã tải lên (sai thì dừng, không đẩy appcast), rồi cập nhật `appcast.xml` trên nhánh `appcast` qua `gh api -X PUT .../contents/appcast.xml`. Chạy bằng `bash`, không phải `zsh`. `publish.sh` **không bao giờ ghi đè** file đã có trên release: file trùng tên mà cùng SHA-256 thì bỏ qua (chạy lại được), khác SHA-256 thì dừng.
 
 Thứ tự quan trọng: `.zip` phải có trên release **trước** khi đẩy appcast trỏ tới nó, và cả `.zip` lẫn `appcast.xml` phải giữ nguyên từng byte (chữ ký EdDSA tính trên đúng các file đó).
+
+**Ai tải file nào lên release (thứ tự nào cũng an toàn):**
+
+| Nguồn | File trên release | Ghi chú |
+|---|---|---|
+| `publish.sh` (máy người ký) | `VisKey-<phiên bản>-macOS.dmg`, `VisKey-<phiên bản>-macOS.zip` | **Nguồn duy nhất** của file macOS: đã ký Developer ID + notarize; `.zip` là gói Sparkle mà appcast ký. |
+| `ci.yml`, job *Release (Linux files)* | `ibus-viskey_<phiên bản deb>_all.deb` | Chỉ tải artifact `viskey-linux-deb`; `.dmg` chưa ký của CI chỉ là artifact của workflow, không bao giờ lên release. |
+| `windows.yml`, job *Release (Windows files)* | `VisKey-<phiên bản>-Windows-*` | Chưa ký (SignPath đang chờ duyệt). |
+
+Cả ba dùng `overwrite_files: false` / không `--clobber`, nên không ai ghi đè file của người khác. Ai chạy trước thì tạo release (`scripts/release_create.sh` trong CI, `gh release create` trong `publish.sh`) với cùng tiêu đề `VisKey <phiên bản>`, ghi chú từ `scripts/release_notes.sh` **của tag** (+ danh sách thay đổi tự sinh) và cờ pre-release chỉ khi phiên bản có hậu tố `-` (vd. `-beta.6`; tag ổn định `v1.2.0` thành release thường). Release đã có thì **giữ nguyên tiêu đề, ghi chú và cờ pre-release** (kể cả khi chủ repo đã sửa tay): bước tải file của CI không gửi `name`/`body`/`prerelease`. `tests/test_release_workflow.py` (chạy trong CI) kiểm tra các quy tắc này. Vì vậy có thể:
+- **Cách thường dùng:** `git tag vX.Y.Z-beta.N && git push origin vX.Y.Z-beta.N` → đợi CI (Linux + Windows) thêm file → `./scripts/release_macos_signed.sh` (từ tag) → kiểm tra `.dmg` → `bash publish.sh`.
+- **Hoặc ngược lại:** đẩy tag, chạy `bash publish.sh` ngay khi có bản ký (trước khi CI xong) → CI tự thêm `.deb` và file Windows vào release đã có.
+
+**Khi hai bên cùng tạo release một lúc** (cả hai cùng thấy "chưa có release"): GitHub chỉ cho một release mỗi tag, nên `gh release create` của bên đến sau thất bại; bên đó kiểm tra lại, thấy release đã có thì chỉ tải file của mình lên và giữ nguyên ghi chú của bên tạo trước (không bên nào ghi đè ghi chú). Tag tạo **trước** khi có thay đổi này (vd. `v1.1.0-beta.6`) vẫn chạy `ci.yml` cũ (tải `.dmg` chưa ký, ghi đè): với các tag đó đừng chạy lại workflow CI của tag.
 
 **Kiểm thử tự động:** `bash tests/test_sparkle_feed.sh` (chạy trong CI macOS) dựng một app thử nhỏ với Sparkle 2.10.1 và khóa tạm (openssl, không đụng keychain), rồi kiểm tra: feed đã ký có bản mới → tìm thấy; feed bị sửa sau khi ký, ký bằng khóa khác, không ký (kể cả feed rỗng) → bị từ chối; feed rỗng đã ký hoặc chỉ có bản cũ → không có cập nhật.
 

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # VisKey CI: Linux (.deb) and macOS (.app/.dmg).
-# A v* tag also publishes a GitHub pre-release; windows.yml appends the Windows files to the same release.
+# A v* tag also attaches the Linux .deb to the GitHub pre-release (windows.yml adds the Windows files;
+# the signed macOS files come only from publish.sh, see the release job).
 name: CI
 
 on:
@@ -31,6 +32,9 @@ jobs:
 
       - name: Sparkle appcast generator tests (macOS release)
         run: python3 tests/test_sparkle_appcast.py
+
+      - name: Release workflow lint (CI never publishes macOS files)
+        run: python3 tests/test_release_workflow.py
 
       - name: Python typing regression
         run: |
@@ -134,7 +138,7 @@ jobs:
             done
           done
 
-      # Not on v* tags: the release job publishes every artifact of the run as release files.
+      # Not on v* tags: screenshots are for reviewing branch and PR builds.
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -241,7 +245,7 @@ jobs:
           path: VisKey-*-macOS.dmg
           if-no-files-found: error
 
-      # Not on v* tags: the release job publishes every artifact of the run as release files.
+      # Not on v* tags: screenshots are for reviewing branch and PR builds.
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -249,8 +253,15 @@ jobs:
           path: ${{ runner.temp }}/shots/*.png
           if-no-files-found: error
 
+  # Release files from CI: only the Linux .deb. The macOS .dmg/.zip on a release come only from
+  # publish.sh (written by scripts/release_macos_signed.sh: Developer ID signed, notarized, and the
+  # .zip is the archive the Sparkle appcast signs), so this job never downloads, uploads or
+  # overwrites them; the unsigned CI .dmg stays a workflow artifact. Either order is safe:
+  # tag push first (this job creates the release with the notes) or publish.sh first (it creates
+  # the release; this job then only adds the .deb and keeps the existing notes).
+  # tests/test_release_workflow.py checks these rules.
   release:
-    name: Pre-release
+    name: Release (Linux files)
     needs: [linux, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -262,37 +273,38 @@ jobs:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
     steps:
+      # Only scripts/ is used; the job's token is passed to gh explicitly, not kept in .git/config.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
+          name: viskey-linux-deb
           path: dist
-          merge-multiple: true
 
-      - run: ls -l dist
+      - name: Check release files (Linux only, no macOS files)
+        run: |
+          ls -l dist
+          if find dist -iname '*macos*' -o -iname '*.dmg' -o -iname '*.app' | grep .; then
+            echo "macOS files must only be published by publish.sh (scripts/release_macos_signed.sh)"; exit 1
+          fi
+          ls dist/*.deb
 
-      - uses: softprops/action-gh-release@v2
+      # Creates the release only if it is missing (title "VisKey <version>", notes from
+      # scripts/release_notes.sh, pre-release only for X.Y.Z-suffix tags); an existing release, also
+      # one created meanwhile by publish.sh or the other workflow, keeps its title, notes and flag.
+      - name: Create the release if missing
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release_create.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+
+      # Upload only: no name, body or prerelease, so softprops keeps the release's own (the release
+      # exists after the step above), and never replaces a file already on the release.
+      - name: Add the Linux files
+        uses: softprops/action-gh-release@v2
         with:
-          prerelease: true
-          files: dist/*
+          files: dist/*.deb
           fail_on_unmatched_files: true
-          # Appends GitHub's generated change list (categories in .github/release.yml) below the body.
-          generate_release_notes: true
-          body: |
-            VisKey ${{ github.ref_name }} - bộ gõ tiếng Việt Telex/VNI (Vietnamese input method). BSD-3-Clause, by 1VISION.
-
-            **Windows** (x64 / ARM64)
-            - Portable: unzip `VisKey-*-Windows-*-portable.zip` and run `VisKey.exe` (a single exe, no installation). Toggle Vietnamese with Ctrl+Space or Alt+Z.
-            - Or run `VisKey-*-Windows-Setup.exe` (x64, per-user install, no admin needed).
-            - The binaries are not code-signed yet: on the SmartScreen prompt click "More info" -> "Run anyway".
-
-            **macOS** (Apple Silicon + Intel)
-            - Open `VisKey-*-macOS.dmg` and drag VisKey.app into Applications.
-            - The app is ad-hoc signed: right-click VisKey.app -> Open the first time (or `xattr -cr /Applications/VisKey.app`).
-            - Grant Accessibility: System Settings -> Privacy & Security -> Accessibility -> VisKey.
-
-            **Linux** (IBus, Debian/Ubuntu)
-            - `sudo apt install ./ibus-viskey_*_all.deb`
-            - `ibus restart`, then add "VisKey" in your input sources. Settings: `viskey-settings`.
-
-            Windows files are attached by a separate workflow and may appear a few minutes later.
-
-            **Code signing & privacy:** [Code signing policy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/CODE_SIGNING_POLICY.md) (SignPath Foundation application pending; this release is not signed) · [Privacy](${{ github.server_url }}/${{ github.repository }}/blob/HEAD/PRIVACY.md) (network use: only the optional update check on GitHub; on macOS that is the Sparkle feed, plus the update download when you choose to install it).
+          overwrite_files: false
