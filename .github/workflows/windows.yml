@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # VisKey for Windows: VisKey.exe, portable zip and optional installer.
-# A v* tag also attaches the Windows files to the GitHub pre-release created by ci.yml (same tag).
+# A v* tag also attaches the Windows files to the GitHub pre-release of the tag (ci.yml adds the Linux
+# .deb; the signed macOS files come only from publish.sh, see the release job in ci.yml).
 name: Windows
 
 on:
@@ -174,6 +175,9 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Release files from this workflow: only the Windows files, never overwriting a file already on
+  # the release. Notes are written only if this job creates the release (same text and rules as the
+  # release job in ci.yml); tests/test_release_workflow.py checks these rules.
   release:
     name: Pre-release (Windows files)
     needs: build
@@ -187,18 +191,51 @@ jobs:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: viskey-windows*
           path: dist
           merge-multiple: true
 
-      - run: ls -l dist
+      - name: Check release files (Windows only, no macOS files)
+        run: |
+          ls -l dist
+          if find dist -iname '*macos*' -o -name '*.dmg' -o -name '*.app' | grep .; then
+            echo "macOS files must only be published by publish.sh (scripts/release_macos_signed.sh)"; exit 1
+          fi
 
-      # No body here: ci.yml writes the release notes (incl. the CODE_SIGNING_POLICY.md link). An
-      # update without a body keeps the existing notes, so the order of the two jobs does not matter.
-      - uses: softprops/action-gh-release@v2
+      - name: Release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            bash scripts/release_notes.sh "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$RUNNER_TEMP/release-notes.md"
+            cat "$RUNNER_TEMP/release-notes.md"
+          fi
+
+      - name: Create pre-release with the Windows files
+        if: steps.notes.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
         with:
           prerelease: true
-          files: dist/*
+          files: dist/VisKey-*-Windows-*
           fail_on_unmatched_files: true
+          overwrite_files: false
+          body_path: ${{ runner.temp }}/release-notes.md
+          generate_release_notes: true
+
+      # No body: softprops keeps the existing notes when none is given.
+      - name: Add the Windows files to the existing release
+        if: steps.notes.outputs.exists == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          files: dist/VisKey-*-Windows-*
+          fail_on_unmatched_files: true
+          overwrite_files: false

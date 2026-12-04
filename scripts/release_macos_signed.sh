@@ -22,7 +22,7 @@
 # Output:   VisKey-<version>-macOS.dmg  (signed, notarized, stapled; contains the stapled app)
 #           VisKey-<version>-macOS.zip  (stapled VisKey.app; also the Sparkle update archive)
 #           appcast.xml (Sparkle feed with this release added; EdDSA signature of the .zip)
-#           SHA256SUMS.txt, notarization.txt (submission IDs), verification.txt, publish.sh
+#           SHA256SUMS.txt, notarization.txt (submission IDs), verification.txt, release-notes.md, publish.sh
 # Nothing is uploaded: publishing the GitHub release and the appcast is a separate, manual step
 # (the exact commands are written to publish.sh, for the owner to review and run with bash).
 set -euo pipefail
@@ -127,7 +127,8 @@ NOTES="$OUT/notarization.txt"
 VERIFY="$OUT/verification.txt"
 APPCAST="$OUT/appcast.xml"
 PUBLISH="$OUT/publish.sh"
-rm -rf "$APP" "$ZIP" "$DMG" "$NOTES" "$VERIFY" "$OUT/SHA256SUMS.txt" "$APPCAST" "$PUBLISH"
+RELEASE_NOTES="$OUT/release-notes.md"
+rm -rf "$APP" "$ZIP" "$DMG" "$NOTES" "$VERIFY" "$OUT/SHA256SUMS.txt" "$APPCAST" "$PUBLISH" "$RELEASE_NOTES"
 WORK="$(mktemp -d)"
 MNT="$WORK/mnt"
 cleanup() { hdiutil detach "$MNT" >/dev/null 2>&1 || true; rm -rf "$WORK"; }
@@ -305,6 +306,7 @@ echo "   appcast.xml: $VERSION (build $BUILD$CHANNEL_NOTE) -> $DOWNLOAD_BASE$(ba
 # so the script checks the served .zip first. Written for bash (not zsh): run it with bash.
 PRERELEASE_FLAG=""
 [[ "$VERSION" == *-* ]] && PRERELEASE_FLAG="--prerelease"
+bash scripts/release_notes.sh "$TAG" "https://github.com/$REPO_SLUG" > "$RELEASE_NOTES"
 ZIP_SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
 ZIP_URL="$DOWNLOAD_BASE$(basename "$ZIP")"
 {
@@ -316,12 +318,27 @@ ZIP_URL="$DOWNLOAD_BASE$(basename "$ZIP")"
     echo "DMG=$(printf '%q' "$DMG")"
     echo "ZIP=$(printf '%q' "$ZIP")"
     echo "APPCAST=$(printf '%q' "$APPCAST")"
+    echo "RELEASE_NOTES=$(printf '%q' "$RELEASE_NOTES")"
     echo ""
-    echo "# 1. Release files. CI creates the pre-release on the tag push; replace its unsigned .dmg."
+    echo "# 1. Release files. Only this script uploads the macOS .dmg/.zip; CI (ci.yml, windows.yml) adds only"
+    echo "# the Linux/Windows files and never overwrites a file, so it may run before or after this script."
+    echo "# Whoever comes first creates the release with RELEASE_NOTES; an existing release keeps its notes."
+    echo "# A macOS file already on the release is never replaced: same bytes -> skipped, else stop."
     echo "if gh release view \"\$TAG\" -R \"\$REPO\" >/dev/null 2>&1; then"
-    echo "    gh release upload \"\$TAG\" -R \"\$REPO\" --clobber \"\$DMG\" \"\$ZIP\""
+    echo "    existing=\"\$(gh release view \"\$TAG\" -R \"\$REPO\" --json assets -q '.assets[].name')\""
+    echo "    for f in \"\$DMG\" \"\$ZIP\"; do"
+    echo "        name=\"\$(basename \"\$f\")\""
+    echo "        if grep -qxF \"\$name\" <<<\"\$existing\"; then"
+    echo "            want=\"\$(shasum -a 256 \"\$f\" | cut -d' ' -f1)\""
+    echo "            got=\"\$(curl -fsSL \"https://github.com/\$REPO/releases/download/\$TAG/\$name\" | shasum -a 256 | cut -d' ' -f1)\""
+    echo "            [[ \"\$got\" == \"\$want\" ]] || { echo \"\$name is already on the release with SHA-256 \$got (expected \$want): not replacing it. Check it, delete it with 'gh release delete-asset \$TAG \$name -R \$REPO' if it is not a published signed build, then rerun.\" >&2; exit 1; }"
+    echo "            echo \"\$name already on the release (same SHA-256), skipped\""
+    echo "        else"
+    echo "            gh release upload \"\$TAG\" -R \"\$REPO\" \"\$f\""
+    echo "        fi"
+    echo "    done"
     echo "else"
-    echo "    gh release create \"\$TAG\" -R \"\$REPO\" --verify-tag $PRERELEASE_FLAG --title \"VisKey $VERSION\" --generate-notes \"\$DMG\" \"\$ZIP\""
+    echo "    gh release create \"\$TAG\" -R \"\$REPO\" --verify-tag $PRERELEASE_FLAG --title \"VisKey $VERSION\" --notes-file \"\$RELEASE_NOTES\" --generate-notes \"\$DMG\" \"\$ZIP\""
     echo "fi"
     echo ""
     echo "# 2. The served archive must be byte-identical: Sparkle checks the EdDSA signature over it."
