@@ -43,13 +43,13 @@ cd VisKey
 # 1. Chạy bộ 109 kịch bản kiểm thử tự động trên nhân Python:
 python3 tests/test_python_engine.py
 
-# 2. Biên dịch và chạy bộ 109 kịch bản kiểm thử tự động trên nhân C++17:
+# 2. Biên dịch và chạy bộ 330 kịch bản kiểm thử tự động trên nhân C++17 (gồm cả các cấu hình không mặc định):
 g++ -std=c++17 -O2 -Wall -Wextra tests/test_cpp_engine.cpp -o test_cpp_engine
 ./test_cpp_engine
 
 # 3. Chạy thử bộ gõ tương tác ngay trong cửa sổ Terminal:
 g++ -std=c++17 -O2 core/viskey_cli.cpp -o viskey_cli
-./viskey_cli
+./viskey_cli   # cờ: --vni --no-restore --modern --quick-telex --no-macros --owner --batch
 ```
 
 ## 3. Hướng dẫn Build và Đóng gói Hoàn chỉnh trên macOS

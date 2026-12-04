@@ -3,7 +3,15 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 """
-Generates tests/data/typing_regression.tsv (method<TAB>keys<TAB>expected).
+Generates tests/data/typing_regression.tsv (config<TAB>keys<TAB>expected).
+
+`config` is the input method plus the non-default settings the case runs with, joined by '+':
+  telex | vni  [+norestore] [+modern] [+quick] [+nomacros]
+  (norestore: auto_restore_english off, modern: modern_orthography on, quick: quick_telex on)
+Every Vietnamese case runs in every configuration of CONFIG_MATRIX (with the expected text
+converted to the modern tone placement where that is on), so settings other than the defaults
+are covered by the same corpus and cannot silently break again. The installs that reported
+garbage typing had auto-restore off and modern orthography on (telex+norestore+modern).
 
 Expected values come from typing RULES (the word itself, or the documented
 escape/standalone behaviour), never from running the engine. The keystrokes
@@ -191,6 +199,63 @@ BACKSPACE_CASES = [
     ("Code\\b\\bs", "Có"),
 ]
 
+# Auto-restore OFF (the word is never put back to its raw keys). Rules:
+#  * a key that makes a toned word invalid freezes what is on screen plus that key: the tone never
+#    moves to another vowel. Keyboard rollover types the next word's first letter before the space;
+#  * after the "ooo" escape (boong, xoọc), a word that is not a valid "oo" word stays literal, so a
+#    later tone key is a plain letter ("toools" -> "tools", not "toól");
+#  * an untoned invalid word keeps composing, so doubled tone keys still type English words
+#    (fixx -> fix, tesst -> test, maxx -> max);
+#  * words Telex does not touch stay as typed (code, bug, app, file, log).
+NORESTORE_TELEX_CASES = [
+    # the exact sentences that came out wrong on a real install (keys as typed by the user)
+    ("vaxi chuwowngr, banj tesst kyx chuwa vaayj? khoe toools hay m gox sai tef le thees nayf ?",
+     "vãi chưởng, bạn test kỹ chưa vậy? khoe tools hay m gõ sai tè le thế này ?"),
+    ("gox app naof cungx looix, ddaay ddang gox trong nayfl uoon ddaay, nhayrl ung tung heets",
+     "gõ app nào cũng lỗi, đây đang gõ trong nàyl uôn đây, nhảyl ung tung hết"),
+    ("m ddax fixx casi bug ddos chuwa? PR nayf leen dduwowcj chuwa", "m đã fix cái bug đó chưa? PR này lên được chưa"),
+    ("ko bieets nuwax, ddeer tao tesst laij code roiof baso m sau", "không biết nữa, để tao test lại code rồi báo m sau"),
+    ("vl thaatj, sao toool nayf chayj nhanh thees", "vl thật, sao tool này chạy nhanh thế"),
+    ("anh owi, em gurwi file log rooif nhes, anh xem giusp em vowis", "anh ơi, em gửi file log rồi nhé, anh xem giúp em với"),
+    ("casi nayf vs casi kia khasc nhau choox naof vaayj", "cái này vs cái kia khác nhau chỗ nào vậy"),
+    ("DDuwowcj rooif, mai minhf gaawpj nhau owr quasn caffe nhes", "Được rồi, mai mình gặp nhau ở quán cafe nhé"),
+    ("ddoanj code nayf bij looix, m check laij hamf xuwr lys nhes", "đoạn code này bị lỗi, m check lại hàm xử lý nhé"),
+    # "ooo" escape then a letter that no "oo" word has: literal from there on
+    ("toools", "tools"), ("toool", "tool"), ("Toools", "Tools"), ("TOOOLS", "TOOLS"),
+    ("gooods", "goods"), ("goood", "good"), ("foood", "food"), ("boook", "book"), ("loooks", "looks"),
+    ("tooolf", "toolf"), ("schooolj", "schoolj"),
+    # ...while real "oo" words keep composing and take their tone
+    ("booong", "boong"), ("xooong", "xoong"), ("xooocj", "xoọc"), ("sooocs", "soóc"), ("mooocs", "moóc"),
+    # rollover: the next word's first letter arrives before the space; the tone stays put
+    ("nayfl uoon", "nàyl uôn"), ("nhayrl ung", "nhảyl ung"), ("vaayjv", "vậyv"), ("rooifc", "rồic"),
+    ("Vieejtn am", "Việtn am"), ("ddaayd ddang", "đâyd đang"), ("nhes,", "nhé,"), ("quasl ams", "quál ám"),
+    ("thees m", "thế m"), ("chuwaf l", "chừa l"), ("baof l", "bào l"), ("nuwax d", "nữa d"),
+    ("hoir l", "hỏi l"), ("tooisd", "tốid"), ("ddeemf b", "đềm b"),
+    # untoned invalid words keep composing: doubled keys still give the English word
+    ("fixx", "fix"), ("tesst", "test"), ("maxx", "max"), ("mixx", "mix"), ("caffe", "cafe"),
+    # untouched English words
+    ("code", "code"), ("bug", "bug"), ("app", "app"), ("file", "file"), ("log", "log"), ("hello", "hello"),
+    ("PR", "PR"), ("vl", "vl"), ("vs", "vs"), ("m", "m"), ("k", "k"),
+    # escapes behave as with auto-restore
+    ("aaa", "aa"), ("eee", "ee"), ("ooo", "oo"), ("taaan", "taan"), ("meee", "mee"), ("ddd", "dd"), ("ww", "w"),
+    # Backspace after a frozen word deletes letter by letter
+    ("nayfl\\b", "này"), ("toools\\b", "tool"), ("toools\\b\\b\\b", "to"),
+    # ...and deleting into a word frozen by a rollover letter makes it editable again
+    ("nayfl\\bs", "náy"), ("Aft\\ba", "Ầ"), ("nhayrl\\bf", "nhày"),
+]
+
+NORESTORE_VNI_CASES = [
+    ("va4i chu7o73ng, ba5n te1st ky4 chu7a va65y?", "vãi chưởng, bạn tést kỹ chưa vậy?"),
+    ("nay2l uo6n", "nàyl uôn"), ("nhay3l ung", "nhảyl ung"), ("va6y5v", "vậyv"), ("ro6i2c", "rồic"),
+    ("Vie65tn am", "Việtn am"), ("d9a6yd d9ang", "đâyd đang"), ("the61 m", "thế m"),
+    ("code", "code"), ("bug", "bug"), ("app", "app"), ("hello", "hello"), ("d99", "d9"), ("a66", "a6"),
+]
+
+# Backspace cases whose result is the English word put back by auto-restore; without it the
+# Vietnamese reading stays (ddepj<BS><BS>p -> "đp").
+BACKSPACE_RESTORE_ONLY = {"windo\\bow", "ddepj\\b\\bp"}
+NORESTORE_TELEX_CASES += [("ddepj\\b\\bp", "đp")]
+
 # English words that are invalid Vietnamese: auto-restore keeps them as typed.
 ENGLISH_WORDS = """
 window windows software hardware refresh express update create delete service source
@@ -321,61 +386,119 @@ def has_final_consonant(word):
     return not unicodedata.normalize("NFD", word)[-1].lower() in VOWELS and word[-1] not in "đĐ"
 
 
+# Configurations every Vietnamese case runs in. "+norestore+modern" is the configuration of the
+# installs that reported garbage typing; "+quick" is Telex only.
+CONFIG_MATRIX = {
+    "telex": ["telex", "telex+norestore", "telex+modern", "telex+norestore+modern", "telex+quick"],
+    "vni": ["vni", "vni+norestore", "vni+modern", "vni+norestore+modern"],
+}
+
+
+def restores(config):
+    return "+norestore" not in config
+
+
+# Modern orthography moves the tone of an open "oa", "oe", "uy" to the second vowel:
+# hòa -> hoà, khỏe -> khoẻ, thúy -> thuý (a following consonant keeps it there anyway: hoàn).
+MODERN_PAIRS = ("oa", "oe", "uy")
+
+
+def modernize_word(word):
+    nfd = [unicodedata.normalize("NFD", c) for c in word]
+    bases = [d[0].lower() for d in nfd]
+    for i in range(len(word) - 1):
+        pair = bases[i] + bases[i + 1]
+        if pair not in MODERN_PAIRS or i + 2 != len(word):
+            continue
+        if pair == "uy" and i > 0 and bases[i - 1] == "q":
+            continue  # "quý": u belongs to the initial
+        tone = [m for m in nfd[i][1:] if m in TONE_MARKS]
+        if not tone or len(nfd[i + 1]) > 1:
+            continue
+        first = "".join(m for m in nfd[i] if m not in TONE_MARKS)
+        second = nfd[i + 1] + tone[0]
+        out = list(word)
+        out[i] = unicodedata.normalize("NFC", first)
+        out[i + 1] = unicodedata.normalize("NFC", second)
+        return "".join(out)
+    return word
+
+
+def expected_for(config, text):
+    if "+modern" not in config:
+        return text
+    return " ".join(modernize_word(w) for w in text.split(" "))
+
+
 def build_cases():
     cases = []
     seen = set()
 
-    def add(method, keys, expected):
-        if (method, keys) in seen:
+    def add(config, keys, expected):
+        if (config, keys) in seen:
             return
-        seen.add((method, keys))
-        cases.append((method, keys, expected))
+        seen.add((config, keys))
+        cases.append((config, keys, expected_for(config, expected)))
+
+    def add_all(method, keys, expected, restore_only=False):
+        for config in CONFIG_MATRIX[method]:
+            if restore_only and not restores(config):
+                continue
+            add(config, keys, expected)
 
     words = VIETNAMESE_WORDS.split() + TITLE_WORDS.split() + UPPER_WORDS.split()
     kept_collisions = set(COLLISION_WORDS)
     for w in words:
-        add("telex", encode(w, "telex"), w)
+        add_all("telex", encode(w, "telex"), w)
         # 'tét' typed tone-first is 'test', which is deliberately restored to English
         if has_final_consonant(w) and encode(w, "telex", tone_after_vowel=True).lower() not in kept_collisions:
-            add("telex", encode(w, "telex", tone_after_vowel=True), w)
+            add_all("telex", encode(w, "telex", tone_after_vowel=True), w)
         if "ươ" in w.lower():
-            add("telex", encode(w, "telex", uow=False), w)
-        add("vni", encode(w, "vni"), w)
+            add_all("telex", encode(w, "telex", uow=False), w)
+        add_all("vni", encode(w, "vni"), w)
     # Titlecase variants of lowercase words
     for w in VIETNAMESE_WORDS.split()[::3]:
         t = w[0].upper() + w[1:]
-        add("telex", encode(t, "telex"), t)
-        add("vni", encode(t, "vni"), t)
+        add_all("telex", encode(t, "telex"), t)
+        add_all("vni", encode(t, "vni"), t)
 
     for s in SENTENCES:
-        add("telex", " ".join(encode(w, "telex") for w in s.split()), s)
-        add("telex", " ".join(encode(w, "telex", tone_after_vowel=True) for w in s.split()), s)
-        add("vni", " ".join(encode(w, "vni") for w in s.split()), s)
+        add_all("telex", " ".join(encode(w, "telex") for w in s.split()), s)
+        add_all("telex", " ".join(encode(w, "telex", tone_after_vowel=True) for w in s.split()), s)
+        add_all("vni", " ".join(encode(w, "vni") for w in s.split()), s)
 
     for keys, expected in ESCAPE_CASES + STANDALONE_CASES + BACKSPACE_CASES:
-        add("telex", keys, expected)
+        add_all("telex", keys, expected, restore_only=keys in BACKSPACE_RESTORE_ONLY)
 
+    # English words come back unchanged only through auto-restore
     for w in ENGLISH_WORDS + COLLISION_WORDS + DOUBLE_KEY_ENGLISH:
-        add("telex", w, w)
-        add("telex", w[0].upper() + w[1:], w[0].upper() + w[1:])
+        add_all("telex", w, w, restore_only=True)
+        add_all("telex", w[0].upper() + w[1:], w[0].upper() + w[1:], restore_only=True)
     for keys, expected in VNI_EXTRA_CASES:
-        add("vni", keys, expected)
+        add_all("vni", keys, expected)
     for keys, expected in TELEX_EXTRA_CASES:
-        add("telex", keys, expected)
+        add_all("telex", keys, expected)
     for keys, expected in MACRO_CASES:
-        add("telex", keys, expected)
-        add("vni", keys, expected)
+        add_all("telex", keys, expected)
+        add_all("vni", keys, expected)
     # Without auto-restore, an English word that is not touched by Telex stays as typed,
     # and a Vietnamese reading stays Vietnamese.
     for keys, expected in [("hello", "hello"), ("sex", "sẽ"), ("test", "tét"), ("tess", "tes"),
                            ("ww", "w"), ("aw", "ă"), ("dd", "đ"), ("Tieengs", "Tiếng"), ("lesson", "leson")]:
-        add("telex_norestore", keys, expected)
+        add("telex+norestore", keys, expected)
+        add("telex+norestore+modern", keys, expected)
+    for keys, expected in NORESTORE_TELEX_CASES:
+        add("telex+norestore", keys, expected)
+        add("telex+norestore+modern", keys, expected)
+    for keys, expected in NORESTORE_VNI_CASES:
+        add("vni+norestore", keys, expected)
+        add("vni+norestore+modern", keys, expected)
     return cases
 
 
 def render(cases):
     lines = ["# Generated by tests/gen_typing_regression.py - do not edit by hand.",
-             "# method\tkeys\texpected   (each case is typed followed by a space)"]
+             "# config\tkeys\texpected   (each case is typed followed by a space; config: see the generator)"]
     lines += [f"{m}\t{k}\t{e}" for m, k, e in cases]
     return "\n".join(lines) + "\n"
 

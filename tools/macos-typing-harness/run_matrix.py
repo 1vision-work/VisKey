@@ -67,9 +67,10 @@ def load_corpus(path):
         cases.append(dict(id=i, keys=k, expected=e.replace('\\n', '\n'), tag=t))
     return cases
 
-def simulate(cases, im):
+def simulate(cases, im, config=''):
     inp = ''.join(f"{c['id']}\t{c['keys']}\n" for c in cases)
-    out = subprocess.run([VKSIM, im], input=inp.encode(), capture_output=True).stdout.decode()
+    opts = [o for o in config.split('+') if o]
+    out = subprocess.run([VKSIM, im] + opts, input=inp.encode(), capture_output=True).stdout.decode()
     sim = {}
     for l in out.splitlines():
         i, s = l.split('\t', 1)
@@ -158,6 +159,9 @@ def main():
     ap.add_argument('--only', help='comma list of case ids / tags')
     ap.add_argument('--settle', type=int, default=400)
     ap.add_argument('--variant', default='', help='label stored with results, e.g. autocorrect-on')
+    ap.add_argument('--config', default='', choices=['', 'norestore', 'modern', 'norestore+modern'],
+                    help='VisKey engine settings for this run (default: auto-restore on, classic orthography); '
+                         'written to VisKey\'s defaults in the VM and used for the engine replay')
     ap.add_argument('--max-wait', type=int, default=5400)
     ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
     ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
@@ -167,9 +171,12 @@ def main():
     if args.only:
         sel = set(args.only.split(','))
         cases = [c for c in cases if c['id'] in sel or c['tag'] in sel]
+    opts = set(o for o in args.config.split('+') if o)
     vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
+             f'defaults write org.viskey.inputmethod autoRestoreEnglish -bool {"false" if "norestore" in opts else "true"}; '
+             f'defaults write org.viskey.inputmethod modernOrthography -bool {"true" if "modern" in opts else "false"}; '
              f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
-    sim = simulate(cases, args.im)
+    sim = simulate(cases, args.im, args.config)
     for app in args.apps.split(','):
         for d in args.delays.split(','):
             run_one(args, app, cases, int(d), sim)

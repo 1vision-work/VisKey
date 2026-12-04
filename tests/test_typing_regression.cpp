@@ -69,18 +69,30 @@ bool load_cases(const std::string& path, std::vector<Case>& cases) {
     return true;
 }
 
-bool make_config(const std::string& method, EngineConfig& cfg) {
+// 'telex' / 'vni' plus '+norestore', '+modern', '+quick', '+nomacros' (see gen_typing_regression.py).
+bool make_config(const std::string& config, EngineConfig& cfg) {
     cfg = EngineConfig();
-    if (method == "telex") return true;
-    if (method == "vni") {
-        cfg.input_method = "vni";
-        return true;
+    std::istringstream parts(config);
+    std::string part;
+    bool first = true;
+    while (std::getline(parts, part, '+')) {
+        if (first) {
+            if (part != "telex" && part != "vni") return false;
+            cfg.input_method = part;
+            first = false;
+        } else if (part == "norestore") {
+            cfg.auto_restore_english = false;
+        } else if (part == "modern") {
+            cfg.modern_orthography = true;
+        } else if (part == "quick") {
+            cfg.quick_telex = true;
+        } else if (part == "nomacros") {
+            cfg.enable_macros = false;
+        } else {
+            return false;
+        }
     }
-    if (method == "telex_norestore") {
-        cfg.auto_restore_english = false;
-        return true;
-    }
-    return false;
+    return !first;
 }
 
 std::string printable(const std::string& keys) {

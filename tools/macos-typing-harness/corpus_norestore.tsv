@@ -1,0 +1,14 @@
+# Auto-restore off + modern orthography (run_matrix.py --config norestore+modern): installs that switched
+# auto-restore off reported garbage typing. Sentences as the user typed them, the Telex "ooo" escape,
+# keyboard rollover (the next word's first letter reaches the keyboard before the space: the tone must
+# not jump) and Backspace into such a word. Expected values follow the rules in
+# tests/gen_typing_regression.py (NORESTORE_TELEX_CASES).
+nr01	vaxi chuwowngr, banj tesst kyx chuwa vaayj? khoe toools hay m gox sai tef le thees nayf ?	vãi chưởng, bạn test kỹ chưa vậy? khoe tools hay m gõ sai tè le thế này ?	owner
+nr02	gox app naof cungx looix, ddaay ddang gox trong nayfl uoon ddaay, nhayrl ung tung heets	gõ app nào cũng lỗi, đây đang gõ trong nàyl uôn đây, nhảyl ung tung hết	owner
+nr03	m ddax fixx casi bug ddos chuwa? PR nayf leen dduwowcj chuwa	m đã fix cái bug đó chưa? PR này lên được chưa	owner
+nr04	ko bieets nuwax, ddeer tao tesst laij code roiof baso m sau	không biết nữa, để tao test lại code rồi báo m sau	owner
+nr05	toools toool gooods booong xooocj sooocs	tools tool goods boong xoọc soóc	oo-escape
+nr06	nayfl uoon nhayrl ung vaayjv rooifc	nàyl uôn nhảyl ung vậyv rồic	rollover
+nr07	hoaf binhf khoer manhj thuys kieeuf	hoà bình khoẻ mạnh thuý kiều	modern
+nr08	nayfl{BS}s toools{BS}	náy tool	backspace
+nr09	fixx tesst maxx code bug app file log	fix test max code bug app file log	english

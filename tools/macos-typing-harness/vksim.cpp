@@ -4,13 +4,22 @@
 // macos/VisKeyApp.mm drives it, against an in-memory "screen" (text + caret), so in-app
 // output can be compared with what the engine alone would produce.
 // Build: clang++ -std=c++17 -O2 vksim.cpp -o vksim
-// Usage: vksim <telex|vni> < cases.tsv      (id \t keys \t expected)  -> id \t sim
+// Usage: vksim <telex|vni> [norestore] [modern] < cases.tsv   (id \t keys \t expected)  -> id \t sim
+//   norestore / modern: the engine settings VisKey runs with (autoRestoreEnglish off, modernOrthography
+//   on), as set by run_matrix.py --config.
 #include "../../core/viskey_engine.hpp"
 #include <iostream>
 #include <sstream>
 
 int main(int argc, char **argv) {
     std::string im = argc > 1 ? argv[1] : "telex";
+    bool restore = true, modern = false;
+    for (int a = 2; a < argc; ++a) {
+        std::string opt = argv[a];
+        if (opt == "norestore") restore = false;
+        else if (opt == "modern") modern = true;
+        else { std::cerr << "unknown option " << opt << "\n"; return 2; }
+    }
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -20,6 +29,8 @@ int main(int argc, char **argv) {
         std::getline(ss, keys, '\t');
         viskey::EngineConfig cfg;
         cfg.input_method = im;
+        cfg.auto_restore_english = restore;
+        cfg.modern_orthography = modern;
         cfg.macros["chxh"] = "Cộng hòa xã hội chủ nghĩa Việt Nam";
         viskey::VisKeyEngine eng(cfg);
         std::u32string screen;

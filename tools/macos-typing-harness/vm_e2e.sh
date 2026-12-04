@@ -14,7 +14,7 @@
 #    sets VisKey + macOS text-substitution prefs;
 # 4. runs the Telex corpus in each app × key delay (run_matrix.py), Spotlight with
 #    corpus_autocomplete, the AX cross-check / focus-change corpora, a run with VisKey's main
-#    thread stalled (unless --no-extra) and (unless --no-vni) the VNI corpus in TextEdit at 30 ms;
+#    thread stalled, a run with auto-restore off + modern orthography (unless --no-extra) and (unless --no-vni) the VNI corpus in TextEdit at 30 ms;
 # 5. prints the table and exits non-zero if a run is below the thresholds (analyze.py --check);
 # 6. stops and deletes the clone (unless --keep-vm).
 #
@@ -166,6 +166,11 @@ if [ "$EXTRA" = 1 ]; then
   # Pauses inside words in editors whose AX text is right (TextEdit, Safari) or tells nothing
   # (contenteditable, a hidden-input editor): the cross-check must never reset a correct word.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari,safari-ce,safari-hidden --delays 30 --corpus "$HERE/corpus_pause.tsv" --variant pause
+  # Auto-restore off + modern orthography (installs that switched auto-restore off reported garbage
+  # typing): Telex escapes, keyboard rollover (next word's first letter before the space) and the
+  # sentences that came out wrong, replayed with the same engine settings.
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --corpus "$HERE/corpus_norestore.tsv" \
+    --config norestore+modern --variant norestore
   # VI/EN hotkey immediately followed by typing.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30,0 --corpus "$HERE/corpus_toggle.tsv" --variant toggle
 fi

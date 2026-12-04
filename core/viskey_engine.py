@@ -183,6 +183,12 @@ class VisKeyEngine:
         self.disabled_for_word: bool = False
         self.has_backspaced: bool = False
         self.last_modifier_key: Optional[str] = None
+        # The word kept a literal "oo" after the Telex escape "ooo" (boong, xoọc): only a word that
+        # goes on to be valid Vietnamese is still composed (see step 7 of _process_char_internal).
+        self.oo_escaped: bool = False
+        # Auto-restore off: the word was frozen as literal text because a key made it invalid (step 7
+        # of _process_char_internal). Unlike an escape, Backspace into it makes it editable again.
+        self.frozen: bool = False
 
     def _commit_word(self) -> None:
         """Called on a word boundary whose key reaches the screen right after the current word."""
@@ -194,6 +200,8 @@ class VisKeyEngine:
             "chars": list(self.chars),
             "tone": self.tone,
             "disabled_for_word": self.disabled_for_word,
+            "oo_escaped": self.oo_escaped,
+            "frozen": self.frozen,
         }
         self.prev_trailing = 1
         self._clear_word()
@@ -216,7 +224,8 @@ class VisKeyEngine:
             # Long URLs / tokens keep the plain one-key pop: the resync is O(n^2) per Backspace.
             self.has_backspaced = True
             return
-        saved = (list(self.raw_keys), list(self.chars), self.tone, self.disabled_for_word, self.last_modifier_key)
+        saved = (list(self.raw_keys), list(self.chars), self.tone, self.disabled_for_word, self.last_modifier_key,
+                 self.oo_escaped, self.frozen)
         tone_key = ""
         if 0 < self.tone < 6:
             tone_key = self._TONE_KEYS["vni" if self.config.input_method == "vni" else "telex"][self.tone]
@@ -229,7 +238,8 @@ class VisKeyEngine:
                 if self.get_displayed_word() == target:
                     self.has_backspaced = True
                     return
-        self.raw_keys, self.chars, self.tone, self.disabled_for_word, self.last_modifier_key = saved
+        (self.raw_keys, self.chars, self.tone, self.disabled_for_word, self.last_modifier_key,
+         self.oo_escaped, self.frozen) = saved
         self.has_backspaced = True
 
     def _restore_prev_word(self) -> None:
@@ -239,8 +249,15 @@ class VisKeyEngine:
         self.chars = list(prev["chars"])
         self.tone = prev["tone"]
         self.disabled_for_word = prev["disabled_for_word"]
+        self.oo_escaped = prev["oo_escaped"]
+        self.frozen = prev["frozen"]
         # Editing a finished word: never auto-restore it to English on the next boundary
         self.has_backspaced = True
+
+    def word_is_escaped(self) -> bool:
+        """The current word was escaped with a doubled key ("aaa" -> "aa") and stays literal text even
+        when Backspace deletes into it (tests use this to tell escapes from other literal words)."""
+        return self.disabled_for_word and not self.frozen and self.raw_keys != self.chars
 
     def get_displayed_word(self) -> str:
         # Invariant: while disabled_for_word, `chars` holds exactly the literal text on screen
@@ -460,7 +477,8 @@ class VisKeyEngine:
         if self.disabled_for_word:
             # A word restored to its raw keys (English: "Code") shows exactly raw_keys; one
             # escaped with a doubled key ("aaa" -> "aa", "pass" -> "pas") does not, and stays literal.
-            restored_raw = self.raw_keys == self.chars
+            # A word frozen because auto-restore is off ("nayfl" -> "nàyl") is editable again too.
+            restored_raw = self.raw_keys == self.chars or self.frozen
             raw_before = list(self.raw_keys)
             if self.raw_keys:
                 self.raw_keys.pop()
@@ -469,8 +487,9 @@ class VisKeyEngine:
             if not self.chars:
                 self._clear_word()
             elif restored_raw:
-                # Deleting into a restored word ("Code" -> "Co") makes it editable Vietnamese
-                # again when that is what typing the remaining keys from scratch gives (Có).
+                # Deleting into a restored or frozen word ("Code" -> "Co", "nàyl" -> "này") makes it
+                # editable Vietnamese again when that is what typing the remaining keys from scratch
+                # gives (Có, này).
                 self._resync_after_backspace(raw_before, new_display)
             return KeyProcessResult(False, 0, "", new_display, "".join(self.raw_keys))
 
@@ -593,6 +612,7 @@ class VisKeyEngine:
                         # Still composing (boong, xoọc): drop the escape key so raw_keys
                         # matches the literal text if the word is later reverted to raw.
                         self.raw_keys.pop()
+                        self.oo_escaped = True
                     self.last_modifier_key = None
                     return True
 
@@ -696,6 +716,10 @@ class VisKeyEngine:
                     return True
 
         # 5. Normal character append
+        # What the word shows before this key, and whether it is the literal "oo" left by the
+        # "ooo" escape: step 7 needs both, and step 6 below re-splits the syllable.
+        shown_before = self._render_syllable()
+        after_oo_escape = self.oo_escaped and vowel == "oo"
         self.chars.append(ch)
         self.last_modifier_key = None
 
@@ -707,8 +731,19 @@ class VisKeyEngine:
             self.chars[i2] = "Ơ" if self.chars[i2].isupper() else "ơ"
 
         # 7. Check Phonotactics validity during typing
-        if self.config.auto_restore_english and not self.is_valid_vietnamese(committed=False):
-            self._disable_as_raw()
+        if not self.is_valid_vietnamese(committed=False):
+            if self.config.auto_restore_english:
+                self._disable_as_raw()
+            elif self.tone != 0 or after_oo_escape:
+                # Without auto-restore the word is never put back to its raw keys, but it must not
+                # be re-rendered either: the new key changes how the syllable splits, so the tone
+                # would jump to another vowel (rollover "nayf l" -> "naỳl"), and the "oo" kept by
+                # the "ooo" escape would take the next tone key ("toools" -> "toól"). Freeze what
+                # is on screen plus this key as literal text.
+                self.chars = list(shown_before) + [ch]
+                self.tone = 0
+                self.disabled_for_word = True
+                self.frozen = True
 
         return False
 
