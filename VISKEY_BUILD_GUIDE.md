@@ -26,6 +26,7 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `scripts/build_macos_installer.sh` | Script build chuyên sâu cho macOS: biên dịch Universal Binary (`arm64` + `x86_64`), ký `codesign`, đóng gói `.dmg`. |
 | `scripts/release_macos_signed.sh` | Ký Developer ID + hardened runtime, notarize và staple bản phát hành macOS (`.dmg` + `.zip`), ký `.zip` cho Sparkle và tạo `appcast.xml`, chạy trên máy người ký (mục 3.5, 3.6). |
 | `scripts/release_notes.sh` | In ghi chú release (VI+EN: macOS đã ký + notarize + Sparkle, Windows chưa ký, Linux) cho một tag; CI và `publish.sh` dùng chung, ai tạo release trước thì ghi (mục 3.6). |
+| `scripts/release_create.sh` | Tạo release GitHub của một tag nếu chưa có (tiêu đề, ghi chú, cờ pre-release như `publish.sh`), dùng trong job release của `ci.yml` và `windows.yml`; release đã có thì giữ nguyên (mục 3.6). |
 | `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6); giấy phép của Sparkle nằm trong `THIRD_PARTY_NOTICES.md` và được đóng kèm app. |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
@@ -190,14 +191,14 @@ Thứ tự quan trọng: `.zip` phải có trên release **trước** khi đẩy
 | Nguồn | File trên release | Ghi chú |
 |---|---|---|
 | `publish.sh` (máy người ký) | `VisKey-<phiên bản>-macOS.dmg`, `VisKey-<phiên bản>-macOS.zip` | **Nguồn duy nhất** của file macOS: đã ký Developer ID + notarize; `.zip` là gói Sparkle mà appcast ký. |
-| `ci.yml`, job *Pre-release (Linux files)* | `ibus-viskey_<phiên bản deb>_all.deb` | Chỉ tải artifact `viskey-linux-deb`; `.dmg` chưa ký của CI chỉ là artifact của workflow, không bao giờ lên release. |
-| `windows.yml`, job *Pre-release (Windows files)* | `VisKey-<phiên bản>-Windows-*` | Chưa ký (SignPath đang chờ duyệt). |
+| `ci.yml`, job *Release (Linux files)* | `ibus-viskey_<phiên bản deb>_all.deb` | Chỉ tải artifact `viskey-linux-deb`; `.dmg` chưa ký của CI chỉ là artifact của workflow, không bao giờ lên release. |
+| `windows.yml`, job *Release (Windows files)* | `VisKey-<phiên bản>-Windows-*` | Chưa ký (SignPath đang chờ duyệt). |
 
-Cả ba dùng `overwrite_files: false` / không `--clobber`, nên không ai ghi đè file của người khác. Ai chạy trước thì tạo release với ghi chú `scripts/release_notes.sh` (+ danh sách thay đổi tự sinh); release đã có thì **giữ nguyên ghi chú** (kể cả khi chủ repo đã sửa tay). `tests/test_release_workflow.py` (chạy trong CI) kiểm tra các quy tắc này. Vì vậy có thể:
+Cả ba dùng `overwrite_files: false` / không `--clobber`, nên không ai ghi đè file của người khác. Ai chạy trước thì tạo release (`scripts/release_create.sh` trong CI, `gh release create` trong `publish.sh`) với cùng tiêu đề `VisKey <phiên bản>`, ghi chú từ `scripts/release_notes.sh` **của tag** (+ danh sách thay đổi tự sinh) và cờ pre-release chỉ khi phiên bản có hậu tố `-` (vd. `-beta.6`; tag ổn định `v1.2.0` thành release thường). Release đã có thì **giữ nguyên tiêu đề, ghi chú và cờ pre-release** (kể cả khi chủ repo đã sửa tay): bước tải file của CI không gửi `name`/`body`/`prerelease`. `tests/test_release_workflow.py` (chạy trong CI) kiểm tra các quy tắc này. Vì vậy có thể:
 - **Cách thường dùng:** `git tag vX.Y.Z-beta.N && git push origin vX.Y.Z-beta.N` → đợi CI (Linux + Windows) thêm file → `./scripts/release_macos_signed.sh` (từ tag) → kiểm tra `.dmg` → `bash publish.sh`.
 - **Hoặc ngược lại:** đẩy tag, chạy `bash publish.sh` ngay khi có bản ký (trước khi CI xong) → CI tự thêm `.deb` và file Windows vào release đã có.
 
-Chỉ cần tránh chạy `publish.sh` **đúng lúc** job release của CI đang tạo release (cả hai cùng thấy "chưa có release"): nếu `gh release create` báo release đã tồn tại thì chạy lại `bash publish.sh`. Tag tạo **trước** khi có thay đổi này (vd. `v1.1.0-beta.6`) vẫn chạy `ci.yml` cũ (tải `.dmg` chưa ký, ghi đè): với các tag đó đừng chạy lại workflow CI của tag.
+**Khi hai bên cùng tạo release một lúc** (cả hai cùng thấy "chưa có release"): GitHub chỉ cho một release mỗi tag, nên `gh release create` của bên đến sau thất bại; bên đó kiểm tra lại, thấy release đã có thì chỉ tải file của mình lên và giữ nguyên ghi chú của bên tạo trước (không bên nào ghi đè ghi chú). Tag tạo **trước** khi có thay đổi này (vd. `v1.1.0-beta.6`) vẫn chạy `ci.yml` cũ (tải `.dmg` chưa ký, ghi đè): với các tag đó đừng chạy lại workflow CI của tag.
 
 **Kiểm thử tự động:** `bash tests/test_sparkle_feed.sh` (chạy trong CI macOS) dựng một app thử nhỏ với Sparkle 2.10.1 và khóa tạm (openssl, không đụng keychain), rồi kiểm tra: feed đã ký có bản mới → tìm thấy; feed bị sửa sau khi ký, ký bằng khóa khác, không ký (kể cả feed rỗng) → bị từ chối; feed rỗng đã ký hoặc chỉ có bản cũ → không có cập nhật.
 

@@ -179,19 +179,22 @@ jobs:
   # the release. Notes are written only if this job creates the release (same text and rules as the
   # release job in ci.yml); tests/test_release_workflow.py checks these rules.
   release:
-    name: Pre-release (Windows files)
+    name: Release (Windows files)
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     # Same repo-wide group as the release job in ci.yml: whichever runs second appends to the
-    # release the first one created, so one tag yields one pre-release.
+    # release the first one created, so one tag yields one release.
     concurrency:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
     steps:
+      # Only scripts/ is used; the job's token is passed to gh explicitly, not kept in .git/config.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:
@@ -202,40 +205,24 @@ jobs:
       - name: Check release files (Windows only, no macOS files)
         run: |
           ls -l dist
-          if find dist -iname '*macos*' -o -name '*.dmg' -o -name '*.app' | grep .; then
+          if find dist -iname '*macos*' -o -iname '*.dmg' -o -iname '*.app' | grep .; then
             echo "macOS files must only be published by publish.sh (scripts/release_macos_signed.sh)"; exit 1
           fi
 
-      - name: Release notes
-        id: notes
+      # Creates the release only if it is missing (title "VisKey <version>", notes from
+      # scripts/release_notes.sh, pre-release only for X.Y.Z-suffix tags); an existing release, also
+      # one created meanwhile by publish.sh or the other workflow, keeps its title, notes and flag.
+      - name: Create the release if missing
+        id: create
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            bash scripts/release_notes.sh "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$RUNNER_TEMP/release-notes.md"
-            cat "$RUNNER_TEMP/release-notes.md"
-          fi
+        run: bash scripts/release_create.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
 
-      - name: Create pre-release with the Windows files
-        if: steps.notes.outputs.exists == 'false'
+      # Upload only: no name, body or prerelease, so softprops keeps the release's own (the release
+      # exists after the step above), and never replaces a file already on the release.
+      - name: Add the Windows files
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: true
-          files: dist/VisKey-*-Windows-*
-          fail_on_unmatched_files: true
-          overwrite_files: false
-          body_path: ${{ runner.temp }}/release-notes.md
-          generate_release_notes: true
-
-      # No body: softprops keeps the existing notes when none is given.
-      - name: Add the Windows files to the existing release
-        if: steps.notes.outputs.exists == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          prerelease: true
           files: dist/VisKey-*-Windows-*
           fail_on_unmatched_files: true
           overwrite_files: false

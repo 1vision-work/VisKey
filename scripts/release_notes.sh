@@ -5,15 +5,17 @@
 #
 #   scripts/release_notes.sh v1.1.0-beta.6 [REPO_URL]
 #
-# One text for both publishers of a release, whichever runs first creates the release with it:
-#   - .github/workflows/ci.yml (tag push), which then attaches only the Linux .deb;
-#   - publish.sh written by scripts/release_macos_signed.sh, which attaches the signed macOS files.
-# Neither rewrites the notes of a release that already exists.
+# One text for every publisher of a release; whichever runs first creates the release with it:
+#   - scripts/release_create.sh, run by the release jobs of .github/workflows/ci.yml (then adds only
+#     the Linux .deb) and windows.yml (only the Windows files), from the tag's checkout;
+#   - publish.sh written by scripts/release_macos_signed.sh (the tag's copy of this script), which
+#     attaches the signed macOS files.
+# None of them rewrites the notes of a release that already exists.
 set -euo pipefail
 
 TAG="${1:-}"
 REPO_URL="${2:-https://github.com/1vision-work/VisKey}"
-[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "usage: $0 vX.Y.Z[-pre] [REPO_URL]" >&2; exit 2; }
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || { echo "usage: $0 vX.Y.Z[-pre] [REPO_URL]" >&2; exit 2; }
 
 cat <<EOF
 VisKey $TAG - bộ gõ tiếng Việt Telex/VNI (Vietnamese input method). BSD-3-Clause, by 1VISION.

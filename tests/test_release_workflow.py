@@ -8,12 +8,17 @@ Developer ID signed, notarized, and the .zip is the archive the Sparkle appcast 
 job that uploaded the unsigned CI .dmg under the same name would replace the signed one, so:
   - a release job downloads only its own platform's artifacts (never all of them, never macOS);
   - its `files` patterns match its platform's files and no macOS release file;
-  - it never overwrites a release file (overwrite_files: false) and writes notes only on create;
+  - it never overwrites a release file (overwrite_files: false);
+  - only scripts/release_create.sh creates the release (atomically: `gh release create` fails if
+    it exists), with the same title, notes and pre-release rule as publish.sh; the upload step sends
+    no name/body/prerelease, so an existing release (stable or pre-release) keeps them;
   - publish.sh never clobbers, and the shared notes describe the signed macOS build.
 No PyYAML on every runner: a small indentation-based reader for the subset these workflows use.
 """
 
 import fnmatch
+import shutil
+import tempfile
 import os
 import re
 import subprocess
@@ -52,28 +57,39 @@ def jobs(text):
 
 
 def steps(job_text):
-    """Steps of a job as dicts: top-level keys plus a 'with' dict (scalars only)."""
+    """Steps of a job as dicts: scalar keys, 'with'/'env' maps and `run: |` blocks (as text)."""
     out = []
     cur = None
-    in_with = False
+    nested = None   # "with" / "env" while inside that map
+    block = None    # key of the `|` block scalar being read
     for line in job_text.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None:
+            if not line.strip() or indent >= 10:
+                cur[block] += line[10:] + "\n"
+                continue
+            block = None
         m = re.match(r"^      - (.*)$", line)
         if m:
-            cur = {"with": {}}
+            cur = {"with": {}, "env": {}}
             out.append(cur)
-            in_with = False
+            nested = None
             line = "        " + m.group(1)
         if cur is None or not line.strip() or line.strip().startswith("#"):
             continue
         m = re.match(r"^        ([A-Za-z0-9_-]+):\s*(.*)$", line)
         if m:
-            in_with = m.group(1) == "with"
-            if not in_with:
-                cur[m.group(1)] = m.group(2).strip()
+            key, value = m.group(1), m.group(2).strip()
+            nested = key if key in ("with", "env") else None
+            if nested is None:
+                if value == "|":
+                    block, cur[key] = key, ""
+                else:
+                    cur[key] = value
             continue
         m = re.match(r"^          ([A-Za-z0-9_-]+):\s*(.*)$", line)
-        if m and in_with:
-            cur["with"][m.group(1)] = m.group(2).strip()
+        if m and nested:
+            cur[nested][m.group(1)] = m.group(2).strip()
     return out
 
 
@@ -116,27 +132,45 @@ class ReleaseJobTest(unittest.TestCase):
             self.assertFalse("macos" in path or ".dmg" in path or ".app" in path,
                              "%s: artifact %s holds macOS files (%s)" % (filename, name, uploads[name]))
 
-        self.assertTrue(any("macos" in st.get("run", "") + st.get("name", "").lower() for st in release_steps),
-                        "%s: release job needs the no-macOS-files guard step" % filename)
-        self.assertNotIn("\n          body: |", release, "%s: notes come from scripts/release_notes.sh" % filename)
+        guard = [st for st in release_steps if st.get("name", "").startswith("Check release files")]
+        self.assertEqual(len(guard), 1, "%s: release job needs the no-macOS-files guard step" % filename)
+        run = guard[0].get("run", "")
+        for s in ("find dist", "-iname '*macos*'", "-iname '*.dmg'", "-iname '*.app'", "exit 1"):
+            self.assertIn(s, run, "%s: guard step must fail on macOS files (%s)" % (filename, s))
+
+        # The release is created only by scripts/release_create.sh, before the upload step.
+        create = [st for st in release_steps if st.get("id") == "create"]
+        self.assertEqual(len(create), 1, filename)
+        self.assertEqual(create[0].get("run"), 'bash scripts/release_create.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"')
+        self.assertEqual(create[0]["env"].get("GH_TOKEN"), "${{ github.token }}")
+        self.assertNotIn("if", create[0], filename)
+
+        checkout = [st for st in release_steps if st.get("uses", "").startswith("actions/checkout@")]
+        self.assertEqual(len(checkout), 1, filename)
+        self.assertEqual(checkout[0]["with"].get("persist-credentials"), "false", filename)
+
+        self.assertIn("    concurrency:\n      group: release-${{ github.ref_name }}\n      cancel-in-progress: false\n",
+                      release, "%s: both release jobs must share one concurrency group per tag" % filename)
 
         publishers = [st for st in release_steps if st.get("uses", "").startswith("softprops/action-gh-release@")]
-        self.assertEqual(len(publishers), 2, filename)
-        for st in publishers:
-            w = st["with"]
-            self.assertEqual(w.get("overwrite_files"), "false", "%s: must never overwrite release files" % filename)
-            patterns = [p.strip() for p in re.split(r"[\n,]", w.get("files", "")) if p.strip()]
-            self.assertTrue(patterns, filename)
-            for p in patterns:
-                self.assertTrue(p.startswith("dist/"), (filename, p))
-                for f in MACOS_FILES:
-                    self.assertFalse(fnmatch.fnmatchcase("dist/" + f, p), "%s: files %r matches %s" % (filename, p, f))
-            for f in own_files:
-                self.assertTrue(any(fnmatch.fnmatchcase("dist/" + f, p) for p in patterns), (filename, f, patterns))
-            if "body_path" in w or "body" in w:
-                self.assertIn("exists == 'false'", st.get("if", ""), "%s: notes only when creating" % filename)
-            else:
-                self.assertIn("exists == 'true'", st.get("if", ""), filename)
+        self.assertEqual(len(publishers), 1, filename)
+        self.assertLess(release_steps.index(guard[0]), release_steps.index(create[0]), filename)
+        self.assertLess(release_steps.index(create[0]), release_steps.index(publishers[0]), filename)
+        st = publishers[0]
+        w = st["with"]
+        self.assertNotIn("if", st, filename)
+        self.assertEqual(w.get("overwrite_files"), "false", "%s: must never overwrite release files" % filename)
+        for key in ("name", "body", "body_path", "prerelease", "generate_release_notes", "append_body",
+                    "make_latest", "draft", "tag_name", "target_commitish"):
+            self.assertNotIn(key, w, "%s: the upload step must keep the release's own %s" % (filename, key))
+        patterns = [p.strip() for p in re.split(r"[\n,]", w.get("files", "")) if p.strip()]
+        self.assertTrue(patterns, filename)
+        for p in patterns:
+            self.assertTrue(p.startswith("dist/"), (filename, p))
+            for f in MACOS_FILES:
+                self.assertFalse(fnmatch.fnmatchcase("dist/" + f, p), "%s: files %r matches %s" % (filename, p, f))
+        for f in own_files:
+            self.assertTrue(any(fnmatch.fnmatchcase("dist/" + f, p) for p in patterns), (filename, f, patterns))
 
     def test_ci_release_job_only_publishes_linux_files(self):
         self.check_workflow("ci.yml", LINUX_FILES, "viskey-linux")
@@ -157,7 +191,11 @@ class PublishAndNotesTest(unittest.TestCase):
         src = read(os.path.join(ROOT, "scripts", "release_macos_signed.sh"))
         self.assertNotIn("--clobber", src)
         self.assertIn("--notes-file", src)
-        self.assertIn("scripts/release_notes.sh", src)
+        self.assertIn('git show "$TAG:scripts/release_notes.sh" | bash -s --', src)
+        # Same title and pre-release rule as scripts/release_create.sh.
+        self.assertIn('--title \\"VisKey $VERSION\\"', src)
+        self.assertIn('[[ "$VERSION" == *-* ]] && PRERELEASE_FLAG="--prerelease"', src)
+        self.assertIn('TAG="v$VERSION"', src)
 
     def test_release_notes(self):
         out = subprocess.run(["bash", os.path.join(ROOT, "scripts", "release_notes.sh"), "v1.1.0-beta.6"],
@@ -169,9 +207,84 @@ class PublishAndNotesTest(unittest.TestCase):
             self.assertIn(s, out)
         for s in ("ad-hoc", "this release is not signed", "right-click VisKey.app -> Open"):
             self.assertNotIn(s, out)
-        bad = subprocess.run(["bash", os.path.join(ROOT, "scripts", "release_notes.sh"), "1.0"],
-                             capture_output=True, text=True)
-        self.assertNotEqual(bad.returncode, 0)
+        for tag in ("1.0", "v1.0", "v1.2.3junk", "v1.2.3-beta 1", "v1.2.3/../x"):
+            bad = subprocess.run(["bash", os.path.join(ROOT, "scripts", "release_notes.sh"), tag],
+                                 capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 2, tag)
+
+
+# Stub gh for scripts/release_create.sh: the release "exists" if $STATE/exists is there;
+# `release create` is logged and creates it, unless $STATE/race (someone else created it first).
+FAKE_GH = """#!/bin/bash
+printf '%s\\n' "$*" >> "$STATE/log"
+case "$1 $2" in
+  "release view") [[ -e "$STATE/exists" ]] ;;
+  "release create")
+    for a in "$@"; do [[ "$prev" == --notes-file ]] && cp "$a" "$STATE/notes"; prev="$a"; done
+    if [[ -e "$STATE/race" ]]; then touch "$STATE/exists"; echo "already exists" >&2; exit 1; fi
+    [[ -e "$STATE/fail" ]] && exit 1
+    touch "$STATE/exists" ;;
+  *) echo "unexpected gh $*" >&2; exit 3 ;;
+esac
+"""
+
+
+class ReleaseCreateTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        os.mkdir(os.path.join(self.dir, "bin"))
+        gh = os.path.join(self.dir, "bin", "gh")
+        with open(gh, "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(gh, 0o755)
+        self.state = os.path.join(self.dir, "state")
+        os.mkdir(self.state)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def run_create(self, tag, *flags):
+        for flag in flags:
+            open(os.path.join(self.state, flag), "w").close()
+        env = dict(os.environ, STATE=self.state, PATH=os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"])
+        r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "release_create.sh"), tag, "o/r"],
+                           env=env, capture_output=True, text=True)
+        log_path = os.path.join(self.state, "log")
+        log = read(log_path).splitlines() if os.path.exists(log_path) else []
+        return r, [l for l in log if l.startswith("release create")]
+
+    def test_stable_tag_is_not_a_prerelease(self):
+        r, creates = self.run_create("v1.2.0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(creates), 1)
+        self.assertIn("--title VisKey 1.2.0 ", creates[0])
+        self.assertIn("--generate-notes", creates[0])
+        self.assertIn("--verify-tag", creates[0])
+        self.assertNotIn("--prerelease", creates[0])
+        self.assertIn("VisKey v1.2.0 - ", read(os.path.join(self.state, "notes")))
+
+    def test_suffixed_tag_is_a_prerelease(self):
+        r, creates = self.run_create("v1.2.0-beta.7")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(creates), 1)
+        self.assertIn("--title VisKey 1.2.0-beta.7 ", creates[0])
+        self.assertTrue(creates[0].endswith(" --prerelease"), creates[0])
+
+    def test_existing_release_is_left_alone(self):
+        for tag in ("v1.2.0", "v1.2.0-beta.7"):
+            r, creates = self.run_create(tag, "exists")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(creates, [])
+
+    def test_release_created_meanwhile_keeps_its_notes(self):
+        r, creates = self.run_create("v1.2.0", "race")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(creates), 1)
+        self.assertIn("created meanwhile", r.stdout)
+
+    def test_create_failure_fails_the_job(self):
+        r, _ = self.run_create("v1.2.0", "fail")
+        self.assertEqual(r.returncode, 1)
 
 
 if __name__ == "__main__":
