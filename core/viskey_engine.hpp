@@ -126,6 +126,12 @@ public:
         return render_syllable();
     }
 
+    // The current word was escaped with a doubled key ("aaa" -> "aa") and stays literal text even
+    // when Backspace deletes into it (tests use this to tell escapes from other literal words).
+    bool word_is_escaped() const {
+        return disabled_for_word_ && !frozen_ && raw_keys_ != chars_;
+    }
+
     std::string get_displayed_word() const {
         return u32_to_utf8(get_displayed_u32());
     }
@@ -151,7 +157,8 @@ public:
         if (disabled_for_word_) {
             // A word restored to its raw keys (English: "Code") shows exactly raw_keys_; one
             // escaped with a doubled key ("aaa" -> "aa", "pass" -> "pas") does not, and stays literal.
-            const bool restored_raw = raw_keys_ == chars_;
+            // A word frozen because auto-restore is off ("nayfl" -> "nàyl") is editable again too.
+            const bool restored_raw = raw_keys_ == chars_ || frozen_;
             const std::u32string raw_before = raw_keys_;
             if (!raw_keys_.empty()) raw_keys_.pop_back();
             chars_.pop_back();
@@ -159,8 +166,9 @@ public:
             if (chars_.empty()) {
                 clear_word();
             } else if (restored_raw) {
-                // Deleting into a restored word ("Code" -> "Co") makes it editable Vietnamese
-                // again when that is what typing the remaining keys from scratch gives (Có).
+                // Deleting into a restored or frozen word ("Code" -> "Co", "nàyl" -> "này") makes it
+                // editable Vietnamese again when that is what typing the remaining keys from scratch
+                // gives (Có, này).
                 resync_after_backspace(raw_before, chars_);
             }
             return {false, 0, "", new_disp, u32_to_utf8(raw_keys_), false};
@@ -332,6 +340,8 @@ private:
         std::u32string chars;
         int tone = 0;
         bool disabled_for_word = false;
+        bool oo_escaped = false;
+        bool frozen = false;
     };
 
     EngineConfig config_;
@@ -341,6 +351,12 @@ private:
     bool disabled_for_word_ = false;
     bool has_backspaced_ = false;
     char32_t last_modifier_key_ = 0;
+    // The word kept a literal "oo" after the Telex escape "ooo" (boong, xoọc): only a word that
+    // goes on to be valid Vietnamese is still composed (see step 7 of process_char).
+    bool oo_escaped_ = false;
+    // Auto-restore off: the word was frozen as literal text because a key made it invalid (step 7
+    // of process_char). Unlike an escape, Backspace into it makes it editable again.
+    bool frozen_ = false;
     PrevWord prev_word_;
 
     void clear_word() {
@@ -350,6 +366,8 @@ private:
         disabled_for_word_ = false;
         has_backspaced_ = false;
         last_modifier_key_ = 0;
+        oo_escaped_ = false;
+        frozen_ = false;
     }
 
     // Called on a word boundary whose key reaches the screen right after the current word.
@@ -364,6 +382,8 @@ private:
         prev_word_.chars = chars_;
         prev_word_.tone = tone_;
         prev_word_.disabled_for_word = disabled_for_word_;
+        prev_word_.oo_escaped = oo_escaped_;
+        prev_word_.frozen = frozen_;
         clear_word();
     }
 
@@ -390,6 +410,7 @@ private:
         const int saved_tone = tone_;
         const bool saved_disabled = disabled_for_word_;
         const char32_t saved_last = last_modifier_key_;
+        const bool saved_oo = oo_escaped_, saved_frozen = frozen_;
         static const char32_t telex_tones[] = {0, U's', U'f', U'r', U'x', U'j'};
         static const char32_t vni_tones[] = {0, U'1', U'2', U'3', U'4', U'5'};
         const char32_t tone_key = (tone_ > 0 && tone_ < 6)
@@ -413,6 +434,8 @@ private:
         disabled_for_word_ = saved_disabled;
         has_backspaced_ = true;
         last_modifier_key_ = saved_last;
+        oo_escaped_ = saved_oo;
+        frozen_ = saved_frozen;
     }
 
     void restore_prev_word() {
@@ -420,6 +443,8 @@ private:
         chars_ = prev_word_.chars;
         tone_ = prev_word_.tone;
         disabled_for_word_ = prev_word_.disabled_for_word;
+        oo_escaped_ = prev_word_.oo_escaped;
+        frozen_ = prev_word_.frozen;
         // Editing a finished word: never auto-restore it to English on the next boundary
         has_backspaced_ = true;
         prev_word_.valid = false;
@@ -899,6 +924,7 @@ private:
                         // Still composing (boong, xoọc): drop the escape key so raw_keys_
                         // matches the literal text if the word is later reverted to raw.
                         raw_keys_.pop_back();
+                        oo_escaped_ = true;
                     }
                     last_modifier_key_ = 0;
                     return true;
@@ -1027,6 +1053,10 @@ private:
         }
 
         // 5. Normal character append
+        // What the word shows before this key, and whether it is the literal "oo" left by the
+        // "ooo" escape: step 7 needs both, and step 6 below re-splits the syllable.
+        const std::u32string shown_before = render_syllable();
+        const bool after_oo_escape = oo_escaped_ && vowel == "oo";
         chars_.push_back(ch);
         last_modifier_key_ = 0;
 
@@ -1040,8 +1070,21 @@ private:
         }
 
         // 7. Phonotactics validity check
-        if (config_.auto_restore_english && !is_valid_vietnamese(false)) {
-            disable_as_raw();
+        if (!is_valid_vietnamese(false)) {
+            if (config_.auto_restore_english) {
+                disable_as_raw();
+            } else if (tone_ != 0 || after_oo_escape) {
+                // Without auto-restore the word is never put back to its raw keys, but it must not
+                // be re-rendered either: the new key changes how the syllable splits, so the tone
+                // would jump to another vowel (rollover "nayf l" -> "naỳl"), and the "oo" kept by
+                // the "ooo" escape would take the next tone key ("toools" -> "toól"). Freeze what
+                // is on screen plus this key as literal text.
+                chars_ = shown_before;
+                chars_.push_back(ch);
+                tone_ = 0;
+                disabled_for_word_ = true;
+                frozen_ = true;
+            }
         }
         return false;
     }

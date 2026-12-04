@@ -57,9 +57,10 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 |---|---|---|
 | `vm_e2e.sh` | host | the whole flow above |
 | `vkdrive.m` / `build_vkdrive.sh` | VM (as `VKDrive.app`) | key injector (`run`, `type`), AX readback (`read`, `readtitle`, `info`, `axinfo`), `tapdump` (logs what a HID-level tap reads), `clickat`, `stall`, `sh` |
-| `vksim.cpp` | host | engine-only replay of the same key tokens |
+| `vksim.cpp` | host | engine-only replay of the same key tokens (`vksim telex norestore modern` for runs with `--config`) |
 | `corpus_telex.tsv`, `corpus_vni.tsv`, `corpus_autocomplete.tsv` | host | cases: `id \t keys \t expected \t tag` |
 | `corpus_axcheck.tsv`, `corpus_focus.tsv` | host | text replaced over AX during a pause (cross-check), focus moved to another field without a key/click |
+| `corpus_norestore.tsv` | host | auto-restore off + modern orthography (`run_matrix.py --config norestore+modern`): sentences that came out wrong on such an install, Telex `ooo` escapes, keyboard rollover (next word's first letter before the space), Backspace into those words |
 | `corpus_pause.tsv`, `corpus_toggle.tsv` | host | 300–500 ms pauses inside words (the cross-check must never reset a correct word); VI/EN hotkey immediately followed by typing |
 | `ce.html`, `hidden.html` | VM | a contenteditable editor, and a Docs-like editor typing into a hidden, always-emptied textarea (read back from the title) |
 | `seed_history.sh safari chrome` | VM | typed-URL history (`tooi.test`, `vieet.test`, … served locally) so address bars complete while words are rewritten |
@@ -90,6 +91,7 @@ python3 run_matrix.py --vm viskey-dev --im vni --apps textedit --delays 30
 tart exec viskey-dev sh ~/vk/set_autocorrect.sh on
 python3 run_matrix.py --vm viskey-dev --apps textedit --delays 30 --variant autocorrect-on
 python3 run_matrix.py --vm viskey-dev --apps textedit --delays 30 --stall 1500 --variant stall   # main thread blocked
+python3 run_matrix.py --vm viskey-dev --apps textedit --delays 30 --corpus corpus_norestore.tsv --config norestore+modern --variant norestore
 tart exec viskey-dev sh -c 'defaults write org.viskey.inputmethod debugTrace -bool true'           # log each replacement path
 python3 analyze.py -v
 tart stop viskey-dev && tart delete viskey-dev

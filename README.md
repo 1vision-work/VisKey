@@ -158,7 +158,7 @@ VisKey/
 └── tests/
     ├── test_cpp_engine.cpp            # 109 bài test bộ lõi C++
     ├── test_python_engine.py          # 109 bài test bộ lõi Python
-    ├── data/typing_regression.tsv     # 2.750 kịch bản gõ Telex/VNI (sinh tự động)
+    ├── data/typing_regression.tsv     # 11.683 kịch bản gõ Telex/VNI × cấu hình (sinh tự động)
     ├── gen_typing_regression.py       # Sinh file .tsv (--check để kiểm tra file có cũ không)
     ├── test_typing_regression.cpp     # Chạy các kịch bản .tsv trên bộ lõi C++
     ├── test_typing_regression.py      # Chạy các kịch bản .tsv trên bộ lõi Python
@@ -263,11 +263,12 @@ iscc /DAppVersion=1.1.0-beta.5 /DSourceExe=build\Release\VisKey.exe /DRepoRoot=.
 ## 7. Kiểm thử & Gõ thử trên Terminal
 
 ```bash
-# Bộ lõi (109 bài test mỗi bản):
+# Bộ lõi (330 bài test mỗi bản, gồm cả các cấu hình không mặc định):
 python3 tests/test_python_engine.py
 g++ -std=c++17 -O2 -Wall -Wextra tests/test_cpp_engine.cpp -o test_cpp_engine && ./test_cpp_engine
 
-# 2.750 kịch bản gõ Telex/VNI (tests/data/typing_regression.tsv):
+# 11.683 kịch bản gõ Telex/VNI (tests/data/typing_regression.tsv), chạy trên nhiều cấu hình:
+# mặc định, tắt tự khôi phục tiếng Anh (+norestore), chính tả kiểu mới (+modern), cả hai, Quick Telex:
 python3 tests/gen_typing_regression.py --check
 python3 tests/test_typing_regression.py
 
@@ -279,8 +280,10 @@ python3 tests/test_design_tokens.py
 # Toàn bộ test C++ qua CMake (bộ lõi, kịch bản gõ, chính sách cập nhật macOS & Windows):
 cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure
 
-# Gõ thử tương tác (":vni" / ":telex" để đổi kiểu gõ, "q" để thoát):
+# Gõ thử tương tác (":vni" / ":telex", ":restore on|off", ":modern on|off", "q" để thoát).
+# Cờ: --vni --no-restore --modern --quick-telex --no-macros --owner (= --no-restore --modern) --batch
 g++ -std=c++17 -O2 core/viskey_cli.cpp -o viskey_cli && ./viskey_cli
+printf 'toools\nnayfl uoon\n' | ./viskey_cli --no-restore --modern --batch
 ```
 
 CI (`.github/workflows/`) chạy các bài test này trên Linux, macOS và Windows. CI cũng build và kiểm tra file `.deb`, `.dmg` và `VisKey.exe`, và chụp ảnh giao diện bằng `--ui-snapshot`.

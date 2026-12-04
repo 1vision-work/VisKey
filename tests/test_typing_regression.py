@@ -29,14 +29,28 @@ AUTOCOMPLETE_FIX_CHAR = " "
 BACKSPACE = "\b"
 
 
-def make_engine(method):
-    if method == "telex":
-        return VisKeyEngine(EngineConfig(input_method="telex"))
-    if method == "vni":
-        return VisKeyEngine(EngineConfig(input_method="vni"))
-    if method == "telex_norestore":
-        return VisKeyEngine(EngineConfig(input_method="telex", auto_restore_english=False))
-    raise ValueError(f"unknown method {method!r}")
+def make_config(config):
+    """'telex' / 'vni' plus '+norestore', '+modern', '+quick', '+nomacros' (see gen_typing_regression.py)."""
+    method, *options = config.split("+")
+    if method not in ("telex", "vni"):
+        raise ValueError(f"unknown config {config!r}")
+    cfg = EngineConfig(input_method=method)
+    for opt in options:
+        if opt == "norestore":
+            cfg.auto_restore_english = False
+        elif opt == "modern":
+            cfg.modern_orthography = True
+        elif opt == "quick":
+            cfg.quick_telex = True
+        elif opt == "nomacros":
+            cfg.enable_macros = False
+        else:
+            raise ValueError(f"unknown option {opt!r} in config {config!r}")
+    return cfg
+
+
+def make_engine(config):
+    return VisKeyEngine(make_config(config))
 
 
 def load_cases(path):
@@ -101,7 +115,7 @@ def main():
                             f"got={actual!r}" + (f"  ({err})" if err else ""))
 
     for method, (total, failed) in sorted(per_method.items()):
-        print(f"  {method:16s} {total - failed}/{total} passed")
+        print(f"  {method:24s} {total - failed}/{total} passed")
     if failures:
         print(f"{len(failures)} FAILURES:")
         print("\n".join(failures))

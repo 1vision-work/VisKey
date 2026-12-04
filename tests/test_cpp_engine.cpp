@@ -2,6 +2,7 @@
 // Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 #include "../core/viskey_engine.hpp"
 #include <iostream>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -221,9 +222,74 @@ int main() {
         }
     }
 
+    // Config matrix: the Vietnamese cases above hold with auto-restore off and with modern
+    // orthography too (only the tone of an open oa/oe/uy moves: hòa -> hoà).
+    const std::map<std::string, std::string> modern_expected = {
+        {"hoaf binhf ", "hoà bình "}, {"thuys kieeuf ", "thuý kiều "}, {"khoer manhj ", "khoẻ mạnh "},
+        {"hoas ", "hoá "}, {"hoa2 binh2 ", "hoà bình "}, {"hoasn\b ", "hoá "},
+    };
+    std::vector<std::pair<std::string, std::string>> telex_matrix_cases = vietnamese_cases;
+    for (const auto& p : bs_cases) {
+        if (p.first.rfind("text", 0) != 0 && p.first.rfind("vn", 0) != 0) telex_matrix_cases.push_back(p);
+    }
+    size_t matrix_total = 0;
+    for (bool restore : {true, false}) {
+        for (bool modern : {false, true}) {
+            for (const char* method : {"telex", "vni"}) {
+                EngineConfig c = cfg;
+                c.input_method = method;
+                c.auto_restore_english = restore;
+                c.modern_orthography = modern;
+                VisKeyEngine e(c);
+                const auto& cases = std::string(method) == "telex" ? telex_matrix_cases : vni_cases;
+                for (const auto& p : cases) {
+                    std::string expected = p.second;
+                    auto it = modern_expected.find(p.first);
+                    if (modern && it != modern_expected.end()) expected = it->second;
+                    std::string actual = e.feed_sequence(p.first);
+                    ++matrix_total;
+                    if (actual != expected) {
+                        std::cerr << "[FAIL C++ Config " << method << " restore=" << restore << " modern=" << modern
+                                  << "] typed=" << p.first << " -> expected=" << expected << ", got=" << actual << "\n";
+                        failed++;
+                    }
+                }
+            }
+        }
+    }
+
+    // Auto-restore off + modern orthography + macros (the configuration of the installs that
+    // reported garbage typing): a key that makes a toned word invalid freezes it, the tone never
+    // moves; after the "ooo" escape only a real "oo" word keeps composing.
+    EngineConfig owner_cfg = cfg;
+    owner_cfg.auto_restore_english = false;
+    owner_cfg.modern_orthography = true;
+    owner_cfg.enable_macros = true;
+    VisKeyEngine owner_engine(owner_cfg);
+    std::vector<std::pair<std::string, std::string>> owner_cases = {
+        {"khoe toools hay ", "khoe tools hay "},
+        {"trong nayfl uoon ", "trong nàyl uôn "},
+        {"nhayrl ung tung ", "nhảyl ung tung "},
+        {"booong xooocj sooocs ", "boong xoọc soóc "},
+        {"fixx tesst maxx ", "fix test max "},
+        {"code bug app ", "code bug app "},
+        {"nayfl\bs ", "náy "},
+        {"toools\b ", "tool "},
+        {"ko dc ", "không được "},
+        {"hoaf binhf ", "hoà bình "},
+    };
+    for (const auto& p : owner_cases) {
+        std::string actual = owner_engine.feed_sequence(p.first);
+        if (actual != p.second) {
+            std::cerr << "[FAIL C++ Owner config] typed=" << p.first
+                      << " -> expected=" << p.second << ", got=" << actual << "\n";
+            failed++;
+        }
+    }
+
     int total = static_cast<int>(vietnamese_cases.size() + modern_cases.size() +
                                  english_cases.size() + 1 + vni_cases.size() +
-                                 macro_cases.size() + bs_cases.size());
+                                 macro_cases.size() + bs_cases.size() + matrix_total + owner_cases.size());
     if (failed == 0) {
         std::cout << "ALL " << total << " C++17 ENGINE TESTS PASSED SUCCESSFULLY!\n";
         return 0;

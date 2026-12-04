@@ -52,14 +52,12 @@ def run_tests():
         ("tuasn ", "tuán "),   # Tone shifts from 'ú' to 'á' when 'n' is added
         ("tuasna ", "tuấn "),  # 'a' modifies 'a' into 'â', tone shifts onto 'ấ'!
         ("xooocj ", "xoọc "),
-        ("boooong ", "boong "), #Wait: let's check ooo -> oo + ng = boong!
+        ("booong ", "boong "),  # "ooo" escape keeps the literal "oo" of boong
         ("tets ", "tét "),     # Vietnamese 'tét' (s at end)
     ]
 
     failed = 0
     for typed, expected in vietnamese_cases:
-        if typed == "boooong ":
-            typed = "booong "
         actual = engine.feed_sequence(typed)
         if actual != expected:
             print(f"[FAIL Vietnamese] typed={typed!r} -> expected={expected!r}, got={actual!r}")
@@ -199,8 +197,54 @@ def run_tests():
             print(f"[FAIL Backspace] typed={typed!r} -> expected={expected!r}, got={actual!r}")
             failed += 1
 
+    # 8. Config matrix: the Vietnamese cases above hold with auto-restore off and with modern
+    # orthography too (only the tone of an open oa/oe/uy moves: hòa -> hoà).
+    modern_expected = {
+        "hoaf binhf ": "hoà bình ", "thuys kieeuf ": "thuý kiều ", "khoer manhj ": "khoẻ mạnh ",
+        "hoas ": "hoá ", "hoa2 binh2 ": "hoà bình ", "hoasn\b ": "hoá ",
+    }
+    vietnamese_bs_cases = [(k, e) for k, e in bs_cases if not k.startswith(("text", "vn"))]
+    matrix_total = 0
+    for restore in (True, False):
+        for modern in (False, True):
+            for method, cases in (("telex", vietnamese_cases + vietnamese_bs_cases), ("vni", vni_cases)):
+                cfg_engine = VisKeyEngine(EngineConfig(input_method=method, auto_restore_english=restore,
+                                                       modern_orthography=modern))
+                for typed, expected in cases:
+                    if modern:
+                        expected = modern_expected.get(typed, expected)
+                    actual = cfg_engine.feed_sequence(typed)
+                    matrix_total += 1
+                    if actual != expected:
+                        print(f"[FAIL Config {method} restore={restore} modern={modern}] typed={typed!r} -> "
+                              f"expected={expected!r}, got={actual!r}")
+                        failed += 1
+
+    # 9. Auto-restore off + modern orthography + macros (the configuration of the installs that
+    # reported garbage typing): a key that makes a toned word invalid freezes it, the tone never moves;
+    # after the "ooo" escape only a real "oo" word keeps composing.
+    owner_engine = VisKeyEngine(EngineConfig(input_method="telex", auto_restore_english=False,
+                                             modern_orthography=True, enable_macros=True))
+    owner_cases = [
+        ("khoe toools hay ", "khoe tools hay "),
+        ("trong nayfl uoon ", "trong nàyl uôn "),
+        ("nhayrl ung tung ", "nhảyl ung tung "),
+        ("booong xooocj sooocs ", "boong xoọc soóc "),
+        ("fixx tesst maxx ", "fix test max "),
+        ("code bug app ", "code bug app "),
+        ("nayfl\bs ", "náy "),
+        ("toools\b ", "tool "),
+        ("ko dc ", "không được "),
+        ("hoaf binhf ", "hoà bình "),
+    ]
+    for typed, expected in owner_cases:
+        actual = owner_engine.feed_sequence(typed)
+        if actual != expected:
+            print(f"[FAIL Owner config] typed={typed!r} -> expected={expected!r}, got={actual!r}")
+            failed += 1
+
     if failed == 0:
-        print(f"ALL {len(vietnamese_cases) + len(modern_cases) + len(english_cases) + 1 + len(vni_cases) + len(macro_cases) + len(bs_cases)} PYTHON ENGINE TESTS PASSED SUCCESSFULLY!")
+        print(f"ALL {len(vietnamese_cases) + len(modern_cases) + len(english_cases) + 1 + len(vni_cases) + len(macro_cases) + len(bs_cases) + matrix_total + len(owner_cases)} PYTHON ENGINE TESTS PASSED SUCCESSFULLY!")
     else:
         print(f"TOTAL FAILURES: {failed}")
         sys.exit(1)
