@@ -51,6 +51,10 @@ APPS = {
                    skip_ids={'e08'}),         # {CLICK} at the field's edge lands outside Monaco's text
     'spotlight': dict(setup='true', bundle=None, clear='{CLEAR}', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}{SLEEP:1500}', single_line=True,
                       role='AXTextField'),
+    # The first word typed right after Cmd-Space, with no other shortcut in between ({CLEAR} would be
+    # one, and re-checks for Spotlight): VisKey learns that the panel opened only after the hotkey.
+    'spotlight-fresh': dict(setup='true', bundle=None, clear='', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}', single_line=True,
+                            role='AXTextField'),
 }
 
 def vm(args, cmd, inp=None, timeout=900):

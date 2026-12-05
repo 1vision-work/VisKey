@@ -125,7 +125,7 @@ tart stop viskey-dev && tart delete viskey-dev
 
 App profiles in `run_matrix.py`: `textedit`, `safari` (page textarea), `safari-url`, `chrome`,
 `chrome-url`, `terminal`, `vscode` (read back by saving the file: Monaco exposes no `AXValue`),
-`spotlight`, `safari-afterpw`. Page text areas are focused over AX (`vkdrive focus AXTextArea`), not by coordinates.
+`spotlight`, `spotlight-fresh` (first word right after Cmd-Space, no {CLEAR}), `safari-afterpw`. Page text areas are focused over AX (`vkdrive focus AXTextArea`), not by coordinates.
 
 ## Gotchas learned the hard way
 

@@ -18,6 +18,7 @@
 #import <Carbon/Carbon.h>
 #include <os/log.h>
 #include <atomic>
+#include <memory>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -156,11 +157,7 @@ static std::vector<std::u32string> gWordScreens;
 // [tap] Uptime (ns) when the previous key reached the tap.
 static uint64_t gLastKeyNs = 0;
 
-// [tap] Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus
-// can move (Cmd-Space, other Cmd shortcuts, clicks, app switches, AX focus change) resets the
-// engine, which drops it.
-static int gSpotlightOpenCache = -1;
-static pid_t gSpotlightPid = 0;  // owner of the open Spotlight window (valid while the cache says open)
+static pid_t gSpotlightPid = 0;  // [tap] owner of the open Spotlight window (valid while it is open)
 
 // [tap] The focused text element, looked up over Accessibility at most once per reset and only when
 // a replacement needs it (see VKCurrentFocus).
@@ -171,6 +168,8 @@ struct VKFocus {
     NSString *bundle = nil;        // bundle id of the process that owns the focused element
     bool completionField = false;  // search field / Spotlight: inline completion handled with AX + Forward Delete
     bool textAX = false;           // AXSelectedTextRange answered (cleared on an error or timeout)
+    bool spotlight = false;        // looked up while Spotlight was open
+    unsigned spotlightAnswers = 0; // Spotlight answers seen when looked up (see VKCurrentFocus)
 };
 static VKFocus gFocus;
 
@@ -183,7 +182,6 @@ static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
     gWordScreens.clear();
-    gSpotlightOpenCache = -1;
     VKForgetFocus();
 }
 
@@ -191,14 +189,15 @@ static void resetEngine() {
 static uint64_t gLastEventResetNs = 0;
 static uint64_t VKNowNs(void);
 
-static void VKRefreshSpotlightState(bool afterShortcut);
+static void VKWatchSpotlight(void);
 
-/// Reset caused by an input event VisKey saw (click, Tab, arrows, shortcut, app switch); each of
-/// them can also open or close Spotlight.
-static void resetEngineForEvent(bool shortcut = false) {
+/// Reset caused by an input event VisKey saw (click, Tab, arrows, shortcut, app switch).
+/// `spotlightMayChange`: a modifier shortcut, a click, Esc or Return, the events that open or close
+/// the Spotlight panel, which is then looked for again in the background.
+static void resetEngineForEvent(bool spotlightMayChange = false) {
     resetEngine();
     gLastEventResetNs = VKNowNs();
-    VKRefreshSpotlightState(shortcut);
+    if (spotlightMayChange) VKWatchSpotlight();
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -288,22 +287,18 @@ static bool VKAvoidsAX(pid_t pid, NSString *bundle) {
 // a window-server round trip that grows with the number of windows and with load (tens of ms on a
 // busy Mac), far too slow for the event tap, which holds every key until it answers and is switched
 // off by the system when it answers late (keys then pass unconverted and replacements go missing).
-// So the list is read on a background queue after each event that can open or close Spotlight
-// (every one of them resets the word: shortcut, click, Esc / Return / Tab, app switch), and the tap
-// reads the last answer. Right after a modifier shortcut (the only way to open Spotlight from the
-// keyboard) it waits up to kVKSpotlightWaitMs for that answer; only while the last answer says
-// "open" does it list the windows itself, so outside Spotlight the tap never does.
+// So the tap never lists windows: it reads the last answer of a background watcher. The events that
+// open or close the panel (a modifier shortcut, a click, Esc, Return) reach VisKey before Spotlight
+// has reacted to them, so each one starts a short burst of looks: at once and again after 60, 150,
+// 300 and 800 ms, stopping as soon as the answer changes or a newer burst takes over.
 static dispatch_queue_t gSpotlightQueue = NULL;
-static std::atomic<unsigned> gSpotlightAsked{0};      // refresh requests (bumped on the tap thread)
-static std::atomic<unsigned> gSpotlightAnswered{0};   // newest request the background answer covers
-static std::atomic<bool> gSpotlightQueued{false};
 static std::atomic<bool> gSpotlightOpenAsync{false};
 static std::atomic<pid_t> gSpotlightPidAsync{0};
-static unsigned gSpotlightShortcutAsk = 0;            // [tap] request made by the last modifier shortcut
-static const int kVKSpotlightWaitMs = 30;
-static std::atomic<int> gDebugSlowWindowListMs{0};    // test hook `debugSlowWindowListMs` (VM harness only)
+static std::atomic<unsigned> gSpotlightAnswers{0};   // bumped whenever the answer changes
+static std::atomic<unsigned> gSpotlightBurst{0};     // newest burst (older bursts stop)
+static std::atomic<int> gDebugSlowWindowListMs{0};   // test hook `debugSlowWindowListMs` (VM harness only)
 
-/// Lists the on-screen windows (any thread). Returns whether a Spotlight panel is showing.
+/// Lists the on-screen windows (background queue only). Returns whether a Spotlight panel shows.
 static bool VKSpotlightWindowOpen(pid_t *pid) {
     const int slow = gDebugSlowWindowListMs.load(std::memory_order_relaxed);
     if (slow > 0) usleep((useconds_t)MIN(slow, 3000) * 1000);
@@ -326,45 +321,40 @@ static bool VKSpotlightWindowOpen(pid_t *pid) {
     return open;
 }
 
-/// [tap] Asks for a fresh Spotlight answer in the background (coalesced: one list at a time).
-static void VKRefreshSpotlightState(bool afterShortcut) {
-    const unsigned ask = ++gSpotlightAsked;
-    if (afterShortcut) gSpotlightShortcutAsk = ask;
-    if (gSpotlightQueued.exchange(true)) return;  // the queued refresh reads the newest request
+/// [spotlight queue] One look; true when the answer changed.
+static bool VKSpotlightLook(void) {
+    pid_t pid = 0;
+    const bool open = VKSpotlightWindowOpen(&pid);
+    const bool changed = open != gSpotlightOpenAsync.load() || (open && pid != gSpotlightPidAsync.load());
+    gSpotlightPidAsync = pid;
+    gSpotlightOpenAsync = open;
+    if (changed) gSpotlightAnswers++;
+    return changed;
+}
+
+/// [tap] Starts a burst of background looks (see above).
+static void VKWatchSpotlight(void) {
     if (!gSpotlightQueue) {
         gSpotlightQueue = dispatch_queue_create("org.viskey.spotlight-state",
                                                 dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     }
-    dispatch_async(gSpotlightQueue, ^{
-        gSpotlightQueued = false;
-        const unsigned covers = gSpotlightAsked.load();
-        pid_t pid = 0;
-        const bool open = VKSpotlightWindowOpen(&pid);
-        gSpotlightPidAsync = pid;
-        gSpotlightOpenAsync = open;
-        unsigned prev = gSpotlightAnswered.load();
-        while (prev < covers && !gSpotlightAnswered.compare_exchange_weak(prev, covers)) {}
-    });
+    const unsigned burst = ++gSpotlightBurst;
+    static const int64_t kAfterMs[] = {0, 60, 150, 300, 800};
+    auto stillWanted = [burst]() { return gSpotlightBurst.load() == burst; };
+    auto changed = std::make_shared<std::atomic<bool>>(false);
+    for (int64_t ms : kAfterMs) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * (int64_t)NSEC_PER_MSEC), gSpotlightQueue, ^{
+            // A newer burst covers what comes after it; an answer that changed ends this one.
+            if (*changed || (ms > 0 && !stillWanted())) return;
+            if (VKSpotlightLook() && ms > 0) *changed = true;
+        });
+    }
 }
 
-/// [tap] Whether the Spotlight panel is open, answered once per reset (see resetEngine).
+/// [tap] Whether the Spotlight panel is open, by the latest background answer (no window list).
 static bool VKSpotlightHasFocus(void) {
-    if (gSpotlightOpenCache >= 0) return gSpotlightOpenCache == 1;
-    // Just after a modifier shortcut Spotlight may have opened: give the background answer a short
-    // while to arrive (the panel takes longer than that to show anyway), then go with what is known.
-    for (int waited = 0; gSpotlightAnswered.load() < gSpotlightShortcutAsk && waited < kVKSpotlightWaitMs; waited++) {
-        usleep(1000);
-    }
-    bool open = gSpotlightOpenAsync.load();
-    pid_t pid = gSpotlightPidAsync.load();
-    if (open) {
-        // Spotlight was open at the last look and may have closed since (Esc, Return, a click):
-        // look now. Costs a window list only around Spotlight use, as before.
-        pid = 0;
-        open = VKSpotlightWindowOpen(&pid);
-    }
-    if (open) gSpotlightPid = pid;
-    gSpotlightOpenCache = open ? 1 : 0;
+    const bool open = gSpotlightOpenAsync.load();
+    if (open) gSpotlightPid = gSpotlightPidAsync.load();
     return open;
 }
 
@@ -439,9 +429,20 @@ static id VKAXMultiValue(NSArray *values, NSUInteger i) {
 /// per reset, and only when a replacement needs it. The owner comes from the element's pid, not
 /// from the frontmost app (Spotlight takes focus while another app stays frontmost).
 static VKFocus &VKCurrentFocus(void) {
-    if (gFocus.known) return gFocus;
+    const unsigned answers = gSpotlightAnswers.load();
+    if (gFocus.known) {
+        // Spotlight opened or closed since the lookup (its answer arrives after the shortcut that
+        // opened it): look again for the element that has focus now.
+        if (answers == gFocus.spotlightAnswers || VKSpotlightHasFocus() == gFocus.spotlight) {
+            gFocus.spotlightAnswers = answers;
+            return gFocus;
+        }
+        VKForgetFocus();
+    }
     gFocus.known = true;
     const bool spotlight = VKSpotlightHasFocus();
+    gFocus.spotlight = spotlight;
+    gFocus.spotlightAnswers = answers;
     // Chromium/Electron/Firefox: no AX at all (see VKAvoidsAX) unless Spotlight sits in front of them.
     if (!spotlight && VKAvoidsAX(gFrontPid, gFrontBundle)) return gFocus;
     if (!AXIsProcessTrusted()) return gFocus;
@@ -802,7 +803,23 @@ static void VKLog(NSString *format, ...) {
     va_start(args, format);
     NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
-    os_log(OS_LOG_DEFAULT, "%{public}s", line.UTF8String);
+    // Written from a background queue: the tap thread only formats the line.
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.trace", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        os_log(OS_LOG_DEFAULT, "%{public}s", line.UTF8String);
+    });
+}
+
+/// Like VKLog for a delivery line: the target pid's bundle id is looked up on the log queue.
+static void VKLogDelivery(unsigned seq, int units, pid_t target, double ms) {
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.trace-delivery", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        NSString *bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:target].bundleIdentifier ?: @"?";
+        NSString *what = units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace";
+        os_log(OS_LOG_DEFAULT, "%{public}s",
+               [NSString stringWithFormat:@"[VisKey] delivery #%u: %@ -> pid %d (%@) after %.1f ms", seq, what,
+                                          target, bundle, ms].UTF8String);
+    });
 }
 #define VKTrace(...) do { if (gDebugTrace) VKLog(__VA_ARGS__); } while (0)
 
@@ -863,9 +880,7 @@ static CGEventRef VKDeliveryCallback(CGEventTapProxy, CGEventType type, CGEventR
         if (k.units != units) {
             VKLog(@"[VisKey] delivery #%u: text arrived with %d units, %d posted", k.seq, units, k.units);
         }
-        VKLog(@"[VisKey] delivery #%u: %@ -> pid %d (%@) after %.1f ms", k.seq,
-              units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace", target,
-              VKBundleForPid(target), (now - k.postedNs) / 1e6);
+        VKLogDelivery(k.seq, units, target, (now - k.postedNs) / 1e6);
         gPostedKeys.erase(gPostedKeys.begin() + (long)i);
     } else {
         VKLog(@"[VisKey] delivery: unexpected injected %@ -> pid %d",
@@ -876,7 +891,11 @@ static CGEventRef VKDeliveryCallback(CGEventTapProxy, CGEventType type, CGEventR
 }
 
 /// [tap] Creates / removes the delivery-check tap when debugTrace is switched on / off.
+/// Lives only alongside the main tap (which exists only while VisKey is trusted): created with it,
+/// removed with it and rebuilt with it after Accessibility is revoked and granted again, so it can
+/// never be the one asking for a permission.
 static void VKSetDeliveryCheck(bool on) {
+    on = on && gTap != NULL && AXIsProcessTrusted();
     if (on == (gDeliveryTap != NULL)) return;
     if (!on) {
         CFRunLoopSourceInvalidate(gDeliverySource);
@@ -1078,7 +1097,8 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     }
 
     if (VKIsWordBoundaryKey(keyCode, flags)) {
-        resetEngineForEvent();
+        // Esc / Return close the Spotlight panel.
+        resetEngineForEvent(keyCode == kVK_Escape || keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter);
         return event;
     }
 
@@ -1171,7 +1191,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 
         if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown || type == kCGEventOtherMouseDown) {
             VKTrace(@"[VisKey] click: word reset");
-            resetEngineForEvent();
+            resetEngineForEvent(true);
             return event;
         }
 
@@ -1419,6 +1439,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         gTap = tap;
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CGEventTapEnable(tap, true);
+        VKSetDeliveryCheck(gDebugTrace);
         dispatch_async(dispatch_get_main_queue(), ^{
             [gController syncStatusItem];  // leave the "off" menu bar icon once the tap is enabled
         });
@@ -1437,6 +1458,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     self.runLoopSource = NULL;
     VKOnTapThread(^{
         if (gTap == tap) gTap = NULL;
+        VKSetDeliveryCheck(false);
         if (source) {
             CFRunLoopSourceInvalidate(source);
             CFRelease(source);

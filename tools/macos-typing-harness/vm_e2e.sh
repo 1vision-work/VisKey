@@ -154,6 +154,8 @@ if [ -n "$SPOTLIGHT_DELAYS" ]; then
   log "typing: Spotlight at $SPOTLIGHT_DELAYS ms"
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps spotlight --delays "$SPOTLIGHT_DELAYS" \
     --corpus "$HERE/corpus_autocomplete.tsv"
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps spotlight-fresh --delays "$SPOTLIGHT_DELAYS" \
+    --corpus "$HERE/corpus_autocomplete.tsv"
 fi
 
 if [ "$EXTRA" = 1 ]; then
