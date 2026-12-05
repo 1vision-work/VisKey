@@ -70,6 +70,27 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 | `set_autocorrect.sh on\|off` | VM | toggles macOS autocorrect / auto-capitalise / text completion etc. |
 | `page.html` | VM | Safari/Chrome test page (textarea, password field mirrored into the title, text input) |
 | `stall_loop.sh` | VM | asks VisKey to block its main thread repeatedly (`run_matrix --stall`) |
+| `human_type.py` | host | types a corpus like a person (lognormal gaps, pauses, real key overlap = rollover via `{KD:c}`/`{KU:c}`) into the focused field of any app, e.g. Orca's chat composer, and reads it back over the clipboard (no Accessibility, so Electron apps run as on a user's Mac) |
+| `corpus_chat.tsv` | host | Vietnamese chat sentences, including the ones that came out wrong in Orca on a user's Mac |
+| `cdp_eval.py` | VM | evaluates JavaScript in an Electron app started with `--remote-debugging-port` (renderer) or `--inspect` (main process): read an editor's text, or keep either thread busy like a loaded machine |
+
+### Orca (Electron chat composer)
+
+```sh
+tart exec vk sh -c 'open -a /Applications/Orca.app --args --remote-debugging-port=9333 --inspect=9229'
+# (dismiss onboarding, create a bot: the chat composer works without signing in)
+python3 human_type.py --vm vk --click 459,576 --profiles human,fast,burst      # click = composer, in points
+tart exec vk sh -c 'python3 ~/vk/cdp_eval.py 9333 "setInterval(()=>{const t=performance.now(); while(performance.now()-t<120);},130)"'   # busy renderer
+```
+
+### debugTrace
+
+`defaults write org.viskey.inputmethod debugTrace -bool true` (VisKey picks it up at once) logs, without
+any typed text: each replacement (`replace #n bs=… text=<UTF-16 units> owner=… front=… gap=… planned=…`),
+where each injected event was delivered (`delivery #n: backspace|text(k) -> pid … (bundle) after … ms`,
+seen by a listen-only tap at the annotated-session point, or `NOT seen … after 1000 ms`), app switches,
+clicks and event-tap timeouts. Read it with `/usr/bin/log show --last 10m --predicate 'process == "VisKey"'
+--style compact | grep '\[VisKey\]'` (in zsh a bare `log` is a shell builtin and prints nothing useful).
 
 VisKey's test hooks (`defaults write org.viskey.inputmethod debugStallHook -bool true` — main-thread
 stalls on request by distributed notification, any local process can send it — and `debugTrace`, a

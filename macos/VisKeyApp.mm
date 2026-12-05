@@ -16,6 +16,7 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#include <os/log.h>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -581,6 +582,9 @@ static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u3
     return true;
 }
 
+static void VKNotePosted(int units);
+static void VKLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
 // the event stream right where that key was and stay ahead of keys already queued behind it.
 // (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
@@ -590,7 +594,10 @@ static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u3
 static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const std::string &commitText,
                                   const VKReplacePlan &plan) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-    if (!source) return;
+    if (!source) {
+        VKLog(@"[VisKey] replacement dropped: CGEventSourceCreate failed");
+        return;
+    }
 
     auto post = [&](CGEventRef ev) {
         if (proxy) {
@@ -604,6 +611,7 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CGEventRef ev = CGEventCreateKeyboardEvent(source, keyCode, keyDown);
         CGEventSetFlags(ev, 0); // a held Shift/Option must not turn Delete into another combo
         CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kVisKeyEventMagic);
+        if (keyDown) VKNotePosted(0);
         post(ev);
         CFRelease(ev);
     };
@@ -617,6 +625,7 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CGEventSetIntegerValueField(up,   kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventKeyboardSetUnicodeString(down, len, chars);
         CGEventKeyboardSetUnicodeString(up,   len, chars);
+        VKNotePosted((int)len);
         post(down);
         post(up);
         CFRelease(down);
@@ -715,15 +724,131 @@ static VKAXEdit VKAXReplace(const VKReplacePlan &plan, const std::string &text) 
     return VKAXEdit::Unknown;
 }
 
-// Test/diagnostic trace of each replacement decision (defaults `debugTrace`, harness only).
+// Diagnostic trace (defaults `debugTrace`, off by default; meant for test VMs and for a short,
+// consented session on a user's Mac). It never logs typed text: only counts, lengths, timings,
+// bundle ids and pids. Lines start with "[VisKey]" (read them with /usr/bin/log, not zsh's `log`).
 static bool gDebugTrace = false;
+static uint64_t gTraceKeyNs = 0;     // [tap] when the key being handled reached the tap
+static uint64_t gTraceGapNs = 0;     // [tap] time since the key before it
+
+/// Logs one line with every argument public: the unified log redacts dynamic strings from NSLog
+/// ("<private>"), and these lines hold only bundle ids, pids, counts and timings.
+static void VKLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    os_log(OS_LOG_DEFAULT, "%{public}s", line.UTF8String);
+}
+#define VKTrace(...) do { if (gDebugTrace) VKLog(__VA_ARGS__); } while (0)
+
+// Delivery check (debugTrace only): a listen-only tap at the annotated session point, the last
+// stop before an app's event queue, sees every VisKey-injected key down after all other HID and
+// session taps, together with the pid the window server routes it to. Each replacement's events
+// are queued here when posted and matched when seen, so a log shows whether the Backspaces and the
+// text both reached the app the word is typed in, how long it took, and which ones never arrived.
+struct VKPostedKey {
+    uint64_t postedNs;
+    int units;       // 0 = Backspace / Delete / Forward Delete, > 0 = text event of that many UTF-16 units
+    unsigned seq;    // replacement number
+};
+static std::vector<VKPostedKey> gPostedKeys;   // [tap] posted, not seen yet (oldest first)
+static unsigned gReplaceSeq = 0;               // [tap]
+static CFMachPortRef gDeliveryTap = NULL;      // [tap]
+static CFRunLoopSourceRef gDeliverySource = NULL;
+static const uint64_t kVKDeliveryLostNs = 1000 * 1000 * 1000ULL;
+
+static void VKNotePosted(int units) {
+    if (!gDeliveryTap) return;
+    if (gPostedKeys.size() > 256) gPostedKeys.erase(gPostedKeys.begin(), gPostedKeys.begin() + 128);
+    gPostedKeys.push_back({VKNowNs(), units, gReplaceSeq});
+}
+
+static void VKReportLostPosts(uint64_t now) {
+    while (!gPostedKeys.empty() && now - gPostedKeys.front().postedNs > kVKDeliveryLostNs) {
+        const VKPostedKey &k = gPostedKeys.front();
+        VKLog(@"[VisKey] delivery #%u: %@ NOT seen at the session tap after %llu ms",
+              k.seq, k.units ? [NSString stringWithFormat:@"text(%d)", k.units] : @"backspace",
+              (now - k.postedNs) / 1000000ULL);
+        gPostedKeys.erase(gPostedKeys.begin());
+    }
+}
+
+static CGEventRef VKDeliveryCallback(CGEventTapProxy, CGEventType type, CGEventRef event, void *) {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        VKLog(@"[VisKey] delivery tap disabled (%d), re-enabling", (int)type);
+        if (gDeliveryTap) CGEventTapEnable(gDeliveryTap, true);
+        return event;
+    }
+    if (type != kCGEventKeyDown || CGEventGetIntegerValueField(event, kCGEventSourceUserData) != kVisKeyEventMagic) {
+        return event;
+    }
+    const uint64_t now = VKNowNs();
+    UniChar chars[16];
+    UniCharCount n = 0;
+    const CGKeyCode code = (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    const bool deletion = code == kVK_Delete || code == kVK_ForwardDelete;
+    if (!deletion) CGEventKeyboardGetUnicodeString(event, 16, &n, chars);
+    const int units = deletion ? 0 : (int)n;
+    const pid_t target = (pid_t)CGEventGetIntegerValueField(event, kCGEventTargetUnixProcessID);
+    // Match the oldest posted event of the same kind; anything older than it was skipped.
+    size_t i = 0;
+    while (i < gPostedKeys.size() && (gPostedKeys[i].units == 0) != (units == 0)) i++;
+    if (i < gPostedKeys.size()) {
+        const VKPostedKey k = gPostedKeys[i];
+        if (k.units != units) {
+            VKLog(@"[VisKey] delivery #%u: text arrived with %d units, %d posted", k.seq, units, k.units);
+        }
+        VKLog(@"[VisKey] delivery #%u: %@ -> pid %d (%@) after %.1f ms", k.seq,
+              units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace", target,
+              VKBundleForPid(target), (now - k.postedNs) / 1e6);
+        gPostedKeys.erase(gPostedKeys.begin() + (long)i);
+    } else {
+        VKLog(@"[VisKey] delivery: unexpected injected %@ -> pid %d",
+              units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace", target);
+    }
+    VKReportLostPosts(now);
+    return event;
+}
+
+/// [tap] Creates / removes the delivery-check tap when debugTrace is switched on / off.
+static void VKSetDeliveryCheck(bool on) {
+    if (on == (gDeliveryTap != NULL)) return;
+    if (!on) {
+        CFRunLoopSourceInvalidate(gDeliverySource);
+        CFRelease(gDeliverySource);
+        CGEventTapEnable(gDeliveryTap, false);
+        CFMachPortInvalidate(gDeliveryTap);
+        CFRelease(gDeliveryTap);
+        gDeliveryTap = NULL;
+        gDeliverySource = NULL;
+        gPostedKeys.clear();
+        return;
+    }
+    gDeliveryTap = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly,
+                                    CGEventMaskBit(kCGEventKeyDown), VKDeliveryCallback, NULL);
+    if (!gDeliveryTap) {
+        VKLog(@"[VisKey] debugTrace: could not create the delivery-check tap");
+        return;
+    }
+    gDeliverySource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, gDeliveryTap, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), gDeliverySource, kCFRunLoopCommonModes);
+    CGEventTapEnable(gDeliveryTap, true);
+    VKLog(@"[VisKey] debugTrace on: replacement and delivery lines follow (no typed text is logged)");
+}
 
 static void VKApplyReplacement(CGEventTapProxy proxy, const viskey::KeyProcessResult &res, const VKReplacePlan &plan) {
     VKAXEdit ax = plan.axReplace ? VKAXReplace(plan, res.commit_text) : VKAXEdit::NotApplied;
+    ++gReplaceSeq;
     if (gDebugTrace) {
-        NSLog(@"[VisKey] replace bs=%d owner=%@ completionField=%d textAX=%d ax=%d axResult=%d range=%ld,%ld fwdDel=%d u202f=%d",
-              res.backspaces, gFocus.bundle, gFocus.completionField, gFocus.textAX, plan.axReplace, (int)ax,
-              (long)plan.axRange.location, (long)plan.axRange.length, plan.clearCompletion, plan.u202f);
+        NSString *text = [NSString stringWithUTF8String:res.commit_text.c_str()] ?: @"";
+        VKLog(@"[VisKey] replace #%u bs=%d text=%lu owner=%@ front=%@ focusApp=%@ completionField=%d textAX=%d ax=%d "
+              @"axResult=%d range=%ld,%ld fwdDel=%d u202f=%d gap=%.0fms planned=%.1fms",
+              gReplaceSeq, res.backspaces, (unsigned long)text.length,
+              gFocus.bundle.length ? gFocus.bundle : gFrontBundle, gFrontBundle, gFocus.bundle ?: @"-",
+              gFocus.completionField, gFocus.textAX, plan.axReplace, (int)ax, (long)plan.axRange.location,
+              (long)plan.axRange.length, plan.clearCompletion, plan.u202f,
+              gTraceGapNs == UINT64_MAX ? -1.0 : gTraceGapNs / 1e6, (VKNowNs() - gTraceKeyNs) / 1e6);
     }
     if (ax == VKAXEdit::Applied) return;
     if (ax == VKAXEdit::Unknown) {
@@ -832,6 +957,8 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     const uint64_t now = VKNowNs();
     const uint64_t gapNs = gLastKeyNs ? now - gLastKeyNs : UINT64_MAX;
     gLastKeyNs = now;
+    gTraceKeyNs = now;
+    gTraceGapNs = gapNs;
 
     // While the user records a hotkey in Settings, let every key through untouched.
     if (gHotkeyRecording.load(std::memory_order_relaxed)) {
@@ -969,6 +1096,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
             // Timeout: re-enable at once. User input / Accessibility revoked: re-enabling fails until
             // permission is back; -permissionTick then rebuilds the tap. Either way, refresh the icon.
             if (gTap) CGEventTapEnable(gTap, true);
+            VKLog(@"[VisKey] event tap disabled by %@, re-enabled (word reset)",
+                  type == kCGEventTapDisabledByTimeout ? @"timeout" : @"user input");
             resetEngine();
             dispatch_async(dispatch_get_main_queue(), ^{
                 [gController syncStatusItem];
@@ -977,6 +1106,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         }
 
         if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown || type == kCGEventOtherMouseDown) {
+            VKTrace(@"[VisKey] click: word reset");
             resetEngineForEvent();
             return event;
         }
@@ -1133,6 +1263,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         gAXCrossCheck = axCrossCheck;
         gInjectDelayUs = delays;
         gDebugTrace = debugTrace;
+        VKSetDeliveryCheck(debugTrace);
     });
 }
 
@@ -1143,6 +1274,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     NSString *bundle = [app.bundleIdentifier copy] ?: @"";
     pid_t pid = app ? app.processIdentifier : 0;
     VKOnTapThread(^{
+        VKTrace(@"[VisKey] front app -> %@ (pid %d)%@: word reset", bundle, pid,
+                vietnamese ? (vietnamese.boolValue ? @", VI" : @", EN") : @"");
         resetEngineForEvent();
         gFrontBundle = bundle;
         gFrontPid = pid;
