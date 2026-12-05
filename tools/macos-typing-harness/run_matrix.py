@@ -165,6 +165,9 @@ def main():
     ap.add_argument('--max-wait', type=int, default=5400)
     ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
     ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
+    ap.add_argument('--slow-window-list', type=int, default=0,
+                    help='make VisKey\'s Spotlight window list take this many ms (test hook debugSlowWindowListMs): '
+                         'the event tap must stay fast and lose nothing')
     args = ap.parse_args()
     corpus = args.corpus or os.path.join(HERE, f'corpus_{args.im}.tsv')
     cases = load_corpus(corpus)
@@ -175,6 +178,7 @@ def main():
     vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
              f'defaults write org.viskey.inputmethod autoRestoreEnglish -bool {"false" if "norestore" in opts else "true"}; '
              f'defaults write org.viskey.inputmethod modernOrthography -bool {"true" if "modern" in opts else "false"}; '
+             f'defaults write org.viskey.inputmethod debugSlowWindowListMs -int {args.slow_window_list}; '
              f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
     sim = simulate(cases, args.im, args.config)
     for app in args.apps.split(','):

@@ -92,6 +92,11 @@ seen by a listen-only tap at the annotated-session point, or `NOT seen … after
 clicks and event-tap timeouts. Read it with `/usr/bin/log show --last 10m --predicate 'process == "VisKey"'
 --style compact | grep '\[VisKey\]'` (in zsh a bare `log` is a shell builtin and prints nothing useful).
 
+`debugSlowWindowListMs` (test hook, `run_matrix.py --slow-window-list 1500`) makes the Spotlight window
+list that slow. Before 1.1.0-beta.7 that list ran inside the event tap on the first replacement after
+each reset, so a busy Mac could hold the tap past the system's timeout (keys then pass unconverted and
+replacements go missing); now it runs in the background and the tap must stay fast.
+
 VisKey's test hooks (`defaults write org.viskey.inputmethod debugStallHook -bool true` — main-thread
 stalls on request by distributed notification, any local process can send it — and `debugTrace`, a
 log line per replacement) are off by default and only ever switched on inside these throw-away VMs.
