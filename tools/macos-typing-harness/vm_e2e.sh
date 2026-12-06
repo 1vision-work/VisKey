@@ -104,7 +104,7 @@ sleep 20   # let the GUI session settle
 log "installing VisKey + driver in the VM"
 (cd "$(dirname "$APP")" && tar czf - "$(basename "$APP")") | \
   vmx_in 'rm -rf ~/vk && mkdir -p ~/vk && cd ~/vk && tar xzf - && sudo rm -rf /Applications/VisKey.app && sudo cp -R VisKey.app /Applications/'
-(cd "$BUILD" && tar czf - VKDrive.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html ce.html hidden.html seed_history.sh stall_loop.sh) | vmx_in 'cd ~/vk && tar xzf -'
+(cd "$BUILD" && tar czf - VKDrive.app VKForeign.app -C "$HERE" grant_tcc.sh set_autocorrect.sh page.html ce.html hidden.html seed_history.sh stall_loop.sh) | vmx_in 'cd ~/vk && tar xzf -'
 for a in ${COPY_APPS[@]+"${COPY_APPS[@]}"}; do
   log "copying $(basename "$a") into the VM"
   (cd "$(dirname "$a")" && tar czf - "$(basename "$a")") | \
@@ -171,6 +171,14 @@ if [ "$EXTRA" = 1 ]; then
   # sentences that came out wrong, replayed with the same engine settings.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --corpus "$HERE/corpus_norestore.tsv" \
     --config norestore+modern --variant norestore
+  # Another app's key tap behind VisKey's (Logi Options+'s key input modifier: VisKey started after it):
+  # one that re-creates key events from key code + flags, one that drops injected text, at burst speed
+  # and with rollover. VisKey's replacements must not pass through it.
+  for ft in recreate:2 dropsynthetic:2; do
+    python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --foreign-tap "$ft" --variant "foreign-${ft%%:*}"
+    python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30,0 --corpus "$HERE/corpus_norestore.tsv" \
+      --config norestore+modern --foreign-tap "$ft" --variant "foreign-${ft%%:*}-rollover"
+  done
   # VI/EN hotkey immediately followed by typing.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30,0 --corpus "$HERE/corpus_toggle.tsv" --variant toggle
 fi

@@ -18,6 +18,7 @@
 //   vkdrive stall <ms> <count> <gap_ms>                 ask VisKey to block its main thread <ms>, <count> times
 //                                                      (needs `defaults write org.viskey.inputmethod debugStallHook -bool true`)
 //   vkdrive sh "<cmd>"                                  run a shell command under VKDrive's TCC identity
+//   vkdrive foreigntap <recreate|dropsynthetic|copy> <latency_ms>   another app's key tap (see foreignCb), until killed
 // Key token syntax: plain ASCII is typed as-is (US layout; uppercase/symbols use Shift).
 //   {BS} {DEL} {LEFT} {RIGHT} {UP} {DOWN} {HOME} {END} {ENTER} {TAB} {ESC} {SPACE}
 //   {CMD+x} {CTRL+x} {OPT+x}   {SLEEP:ms}   {BSREP:n} (held Backspace with n autorepeats)
@@ -28,6 +29,7 @@
 //   {AXSET:text} (replace the focused element's whole value over Accessibility, caret at the end:
 //                 a text change VisKey cannot see as keys, like another process or autocorrect)
 //   {SHIFTDOWN} {SHIFTUP} (physical Shift press/release, for held-Shift typing)
+//   {KD:c} {KU:c} (key c down / up alone, unshifted: overlapping presses = keyboard rollover)
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
@@ -227,6 +229,20 @@ static void typeKeys(NSString *keys, int delayMs) {
           }
         }
         else if ([tok hasPrefix:@"SLEEP:"]) { sleepMs([[tok substringFromIndex:6] intValue]); continue; }
+        else if (([tok hasPrefix:@"KD:"] || [tok hasPrefix:@"KU:"]) && tok.length == 4) {
+          // {KD:c} / {KU:c}: key c down / up on its own (unshifted keys), for keyboard rollover:
+          // the next key goes down before the previous one is released. No delay after it.
+          char c = (char)[tok characterAtIndex:3];
+          if (lookup(c, &code, &sh) && !sh) {
+            UniChar u = (UniChar)c;
+            CGEventRef e = CGEventCreateKeyboardEvent(gSrc, code, [tok hasPrefix:@"KD:"]);
+            CGEventSetFlags(e, gHeldFlags);
+            CGEventKeyboardSetUnicodeString(e, 1, &u);
+            CGEventPost(kCGHIDEventTap, e);
+            CFRelease(e);
+          }
+          continue;
+        }
         else if ([tok hasPrefix:@"BSREP:"]) {
           int reps = [[tok substringFromIndex:6] intValue];
           post(kVK_Delete, true, 0, 0); sleepMs(300);
@@ -278,6 +294,44 @@ static void enableAXForFront(void) {
   AXUIElementSetAttributeValue(app, CFSTR("AXManualAccessibility"), kCFBooleanTrue);
   AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue);
   CFRelease(app);
+}
+
+// `foreigntap`: another app's active key tap at the HID point, like Logi Options+'s key input
+// modifier. Started before VisKey, it sits behind VisKey's tap (both insert at the head), so
+// everything VisKey injects right behind its own tap passes through it, as on a Mac where VisKey was
+// started after Logi Options+.
+//   recreate       returns a new key event built from key code + flags only (the Unicode string an
+//                  injected text event carries is lost: it types the key code's letter)
+//   dropsynthetic  drops key events whose Unicode string is not what their key code types (injected
+//                  text), passes the rest
+//   copy           passes every event unchanged
+// and holds each key event <latency_ms> in the callback.
+static int gForeignMode = 0, gForeignLatencyUs = 0;
+static CGEventSourceRef gForeignSrc;
+static CGEventRef foreignCb(CGEventTapProxy proxy, CGEventType type, CGEventRef e, void *ref) {
+  if (type != kCGEventKeyDown && type != kCGEventKeyUp) return e;
+  if (gForeignLatencyUs) usleep(gForeignLatencyUs);
+  CGKeyCode code = (CGKeyCode)CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode);
+  if (gForeignMode == 1) {
+    CGEventRef n = CGEventCreateKeyboardEvent(gForeignSrc, code, type == kCGEventKeyDown);
+    CGEventSetFlags(n, CGEventGetFlags(e));
+    CGEventSetIntegerValueField(n, kCGEventSourceUserData, CGEventGetIntegerValueField(e, kCGEventSourceUserData));
+    return (CGEventRef)CFAutorelease(n);
+  }
+  if (gForeignMode == 2) {
+    UniChar ch[8]; UniCharCount n = 0;
+    CGEventKeyboardGetUnicodeString(e, 8, &n, ch);
+    CGEventRef plain = CGEventCreateKeyboardEvent(gForeignSrc, code, true);
+    CGEventSetFlags(plain, CGEventGetFlags(e));
+    UniChar pch[8]; UniCharCount pn = 0;
+    CGEventKeyboardGetUnicodeString(plain, 8, &pn, pch);
+    CFRelease(plain);
+    bool same = n == pn && (n == 0 || memcmp(ch, pch, n * sizeof(UniChar)) == 0);
+    // Shift changes the letter's case only: compare case-insensitively for single letters
+    if (!same && n == 1 && pn == 1 && ch[0] < 128 && pch[0] < 128 && tolower(ch[0]) == tolower(pch[0])) same = true;
+    if (!same && code != kVK_Delete && code != kVK_ForwardDelete && code != kVK_Return && code != kVK_Tab) return NULL;
+  }
+  return e;
 }
 
 static CGEventRef dumpCb(CGEventTapProxy proxy, CGEventType type, CGEventRef e, void *ref) {
@@ -380,6 +434,21 @@ int main(int argc, const char *argv[]) {
       if (apps.count == 0) { fprintf(stderr, "not running\n"); return 1; }
       [apps.firstObject activateWithOptions:NSApplicationActivateAllWindows];
       usleep(500000);
+      return 0;
+    }
+    if ([cmd isEqual:@"foreigntap"] && argc >= 4) {   // foreigntap <recreate|dropsynthetic|copy> <latency_ms>
+      gForeignMode = !strcmp(argv[2], "recreate") ? 1 : !strcmp(argv[2], "dropsynthetic") ? 2 : 0;
+      gForeignLatencyUs = (int)(atof(argv[3]) * 1000);
+      gForeignSrc = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+      CFMachPortRef t = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+          CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp), foreignCb, NULL);
+      if (!t) { fprintf(stderr, "tap failed\n"); return 1; }
+      CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, t, 0);
+      CFRunLoopAddSource(CFRunLoopGetCurrent(), src, kCFRunLoopCommonModes);
+      CGEventTapEnable(t, true);
+      printf("foreigntap %s %s ms\n", argv[2], argv[3]);
+      fflush(stdout);
+      CFRunLoopRun();
       return 0;
     }
     if ([cmd isEqual:@"tapdump"] && argc >= 3) {

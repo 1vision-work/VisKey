@@ -18,6 +18,7 @@ AGENT=$(realpath /opt/homebrew/bin/tart-guest-agent)
 for svc in kTCCServiceAccessibility kTCCServiceListenEvent kTCCServicePostEvent kTCCServiceScreenCapture; do
   grant $svc org.viskey.inputmethod 0 /Applications/VisKey.app
   grant $svc org.viskey.vkdrive 0 $HOME/vk/VKDrive.app
+  [ -d $HOME/vk/VKForeign.app ] && grant $svc org.viskey.vkforeign 0 $HOME/vk/VKForeign.app
 
 done
 sudo killall tccd 2>/dev/null; killall tccd 2>/dev/null

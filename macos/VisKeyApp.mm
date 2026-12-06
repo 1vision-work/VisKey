@@ -16,6 +16,8 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#include <os/log.h>
+#include <libproc.h>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -581,6 +583,21 @@ static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u3
     return true;
 }
 
+// Where the replacement events are injected (defaults `injectPath`: "session" (default), "proxy",
+// "auto"):
+//  - session: CGEventPost(kCGSessionEventTap), called inside the tap callback before it returns.
+//    The events skip every other tap at the HID point. Other apps' key taps there (Logi Options+'s
+//    key input modifier, remappers) re-create or filter the key events that pass through them; an
+//    injected text event (key code 0 carrying a Unicode string) did not survive Logi Options+ when
+//    VisKey's tap sat in front of Logi's: the Backspaces arrived, the text did not ("làm" -> "l").
+//    Posted before the callback returns, they are ahead of the next real key, which is still
+//    waiting for this tap and then for those behind it.
+//  - proxy: CGEventTapPostEvent(proxy), right behind VisKey's tap, through the taps behind it.
+//  - auto: session while another app has an active key tap at the HID point, proxy otherwise.
+enum class VKInjectPath { Session, Proxy, Auto };
+static VKInjectPath gInjectPath = VKInjectPath::Session;  // [tap]
+static std::atomic<int> gForeignKeyTaps{0};                // other apps' active HID key taps (background count)
+
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
 // the event stream right where that key was and stay ahead of keys already queued behind it.
 // (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
@@ -592,8 +609,10 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     if (!source) return;
 
+    const bool viaProxy = proxy && (gInjectPath == VKInjectPath::Proxy ||
+                                    (gInjectPath == VKInjectPath::Auto && gForeignKeyTaps.load() == 0));
     auto post = [&](CGEventRef ev) {
-        if (proxy) {
+        if (viaProxy) {
             CGEventTapPostEvent(proxy, ev);
         } else {
             CGEventPost(kCGSessionEventTap, ev);
@@ -645,7 +664,7 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         if (nsText && nsText.length > 0) {
             if (backspaces > 0 && gInjectDelayUs.count) {
                 // The pause only holds this thread before the text event is posted; events already
-                // posted through the proxy are on their way, so it only spaces Backspaces and text
+                // posted are on their way, so it only spaces Backspaces and text
                 // for apps that mishandle them back-to-back. Not needed by any app measured so far.
                 NSString *owner = gFocus.bundle.length ? gFocus.bundle : gFrontBundle;
                 id value = gInjectDelayUs[owner];
@@ -659,6 +678,40 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
     }
 
     CFRelease(source);
+}
+
+/// Counts other processes' active (filtering) taps at the HID point that see key downs: they sit in
+/// front of or behind VisKey's and may change the keys that pass through them. Runs off the tap
+/// thread (a window-server round trip); logs when the set changes.
+static void VKCheckForeignKeyTaps(void) {
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.foreign-taps", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        uint32_t n = 0;
+        if (CGGetEventTapList(0, NULL, &n) != kCGErrorSuccess) return;
+        std::vector<CGEventTapInformation> taps(n + 8);
+        uint32_t count = 0;
+        if (CGGetEventTapList((uint32_t)taps.size(), taps.data(), &count) != kCGErrorSuccess) return;
+        const pid_t me = getpid();
+        int foreign = 0;
+        NSMutableArray<NSString *> *who = [NSMutableArray array];
+        for (uint32_t i = 0; i < count; i++) {
+            const CGEventTapInformation &t = taps[i];
+            if (t.tappingProcess == me || t.tapPoint != kCGHIDEventTap || t.options != kCGEventTapOptionDefault) continue;
+            if (!(t.eventsOfInterest & CGEventMaskBit(kCGEventKeyDown))) continue;
+            foreign++;
+            char path[PROC_PIDPATHINFO_MAXSIZE] = "";
+            proc_pidpath(t.tappingProcess, path, sizeof path);
+            [who addObject:[NSString stringWithFormat:@"%d %s%s", t.tappingProcess, path, t.enabled ? "" : " (off)"]];
+        }
+        static NSString *last = nil;
+        NSString *now = [who componentsJoinedByString:@", "];
+        gForeignKeyTaps = foreign;
+        if (last && [last isEqualToString:now]) return;
+        last = now;
+        os_log(OS_LOG_DEFAULT, "%{public}s",
+               [NSString stringWithFormat:@"[VisKey] other apps' key taps at the HID point: %d%@%@", foreign,
+                                          foreign ? @": " : @"", now].UTF8String);
+    });
 }
 
 enum class VKAXEdit { Applied, NotApplied, Unknown };
@@ -721,9 +774,12 @@ static bool gDebugTrace = false;
 static void VKApplyReplacement(CGEventTapProxy proxy, const viskey::KeyProcessResult &res, const VKReplacePlan &plan) {
     VKAXEdit ax = plan.axReplace ? VKAXReplace(plan, res.commit_text) : VKAXEdit::NotApplied;
     if (gDebugTrace) {
-        NSLog(@"[VisKey] replace bs=%d owner=%@ completionField=%d textAX=%d ax=%d axResult=%d range=%ld,%ld fwdDel=%d u202f=%d",
+        NSLog(@"[VisKey] replace bs=%d owner=%@ completionField=%d textAX=%d ax=%d axResult=%d range=%ld,%ld fwdDel=%d u202f=%d "
+              @"viaProxy=%d foreignKeyTaps=%d",
               res.backspaces, gFocus.bundle, gFocus.completionField, gFocus.textAX, plan.axReplace, (int)ax,
-              (long)plan.axRange.location, (long)plan.axRange.length, plan.clearCompletion, plan.u202f);
+              (long)plan.axRange.location, (long)plan.axRange.length, plan.clearCompletion, plan.u202f,
+              proxy && (gInjectPath == VKInjectPath::Proxy ||
+                        (gInjectPath == VKInjectPath::Auto && gForeignKeyTaps.load() == 0)), gForeignKeyTaps.load());
     }
     if (ax == VKAXEdit::Applied) return;
     if (ax == VKAXEdit::Unknown) {
@@ -1115,6 +1171,9 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
     bool axCrossCheck = [defs objectForKey:@"axCrossCheck"] ? [defs boolForKey:@"axCrossCheck"] : true;
     NSDictionary *delays = [[defs dictionaryForKey:@"injectDelayUs"] copy];
+    NSString *pathPref = [defs stringForKey:@"injectPath"];
+    VKInjectPath injectPath = [pathPref isEqualToString:@"proxy"] ? VKInjectPath::Proxy
+                            : [pathPref isEqualToString:@"auto"] ? VKInjectPath::Auto : VKInjectPath::Session;
     bool debugTrace = [defs boolForKey:@"debugTrace"];
     const unsigned viSeq = gMainVIToggleSeq, methodSeq = gMainMethodToggleSeq;
     VKOnTapThread(^{
@@ -1132,6 +1191,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         }
         gAXCrossCheck = axCrossCheck;
         gInjectDelayUs = delays;
+        gInjectPath = injectPath;
         gDebugTrace = debugTrace;
     });
 }
@@ -1140,6 +1200,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
 /// mode that app's rule asks for (nil = unchanged), so keys typed right after the switch already
 /// use it; watches focus changes in the app.
 - (void)frontAppDidChange:(NSRunningApplication *)app vietnamese:(NSNumber *)vietnamese {
+    VKCheckForeignKeyTaps();
     NSString *bundle = [app.bundleIdentifier copy] ?: @"";
     pid_t pid = app ? app.processIdentifier : 0;
     VKOnTapThread(^{
@@ -1218,6 +1279,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         });
     });
     NSLog(@"[VisKey] Event tap installed (own thread).");
+    VKCheckForeignKeyTaps();
     [self syncStatusItem];
 }
 
@@ -1296,6 +1358,7 @@ static const NSUInteger kVKProbeEveryTicks = 4;
 
 - (void)permissionTick {
     self.permissionTicks++;
+    if (self.permissionTicks % 10 == 0) VKCheckForeignKeyTaps();  // every 15 s (auto mode, log)
     [self refreshPermissionProbing:self.permissionTicks % kVKProbeEveryTicks == 0];
 }
 

@@ -165,6 +165,11 @@ def main():
     ap.add_argument('--max-wait', type=int, default=5400)
     ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
     ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
+    ap.add_argument('--foreign-tap', default='', metavar='MODE:LATENCY_MS',
+                    help='start another app\'s key tap behind VisKey\'s for the run (vkdrive foreigntap, e.g. recreate:2): '
+                         'recreate | dropsynthetic | copy')
+    ap.add_argument('--inject-path', default='', choices=['', 'session', 'proxy', 'auto'],
+                    help='VisKey defaults injectPath for the run (default: VisKey\'s own default)')
     args = ap.parse_args()
     corpus = args.corpus or os.path.join(HERE, f'corpus_{args.im}.tsv')
     cases = load_corpus(corpus)
@@ -175,11 +180,19 @@ def main():
     vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
              f'defaults write org.viskey.inputmethod autoRestoreEnglish -bool {"false" if "norestore" in opts else "true"}; '
              f'defaults write org.viskey.inputmethod modernOrthography -bool {"true" if "modern" in opts else "false"}; '
-             f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
+             f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; '
+             + (f'defaults write org.viskey.inputmethod injectPath {args.inject_path}; ' if args.inject_path
+                else 'defaults delete org.viskey.inputmethod injectPath 2>/dev/null; ')
+             + 'pkill -x VisKey; pkill -f "VKForeign.app/Contents/MacOS/vkdrive"; sleep 1; '
+             # started before VisKey, so VisKey's tap (inserted at the head later) sits in front of it
+             + (f'open ~/vk/VKForeign.app --args foreigntap {args.foreign_tap.replace(":", " ")}; sleep 2; ' if args.foreign_tap else '')
+             + 'open /Applications/VisKey.app; sleep 3')
     sim = simulate(cases, args.im, args.config)
     for app in args.apps.split(','):
         for d in args.delays.split(','):
             run_one(args, app, cases, int(d), sim)
+    if args.foreign_tap:
+        vm(args, 'pkill -f "VKForeign.app/Contents/MacOS/vkdrive"; true')
 
 if __name__ == '__main__':
     main()

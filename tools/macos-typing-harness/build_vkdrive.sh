@@ -23,4 +23,11 @@ PL
 clang -fobjc-arc -O2 -mmacosx-version-min=11.0 -Wall -Wno-missing-braces -Wno-deprecated-declarations "$HERE/vkdrive.m" \
   -framework Cocoa -framework ApplicationServices -framework Carbon -o "$APP/Contents/MacOS/vkdrive"
 codesign -f -s - "$APP"
+# The same driver under its own bundle id, for `vkdrive foreigntap` (another app's key tap): running
+# beside VKDrive.app, `open` must not mistake one for the other.
+FAPP="$OUT/VKForeign.app"
+rm -rf "$FAPP"
+cp -R "$APP" "$FAPP"
+sed -e 's/org.viskey.vkdrive/org.viskey.vkforeign/' -e 's/<string>VKDrive</<string>VKForeign</' "$APP/Contents/Info.plist" > "$FAPP/Contents/Info.plist"
+codesign -f -s - "$FAPP"
 echo "$APP"

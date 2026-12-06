@@ -70,6 +70,15 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 | `set_autocorrect.sh on\|off` | VM | toggles macOS autocorrect / auto-capitalise / text completion etc. |
 | `page.html` | VM | Safari/Chrome test page (textarea, password field mirrored into the title, text input) |
 | `stall_loop.sh` | VM | asks VisKey to block its main thread repeatedly (`run_matrix --stall`) |
+| `VKForeign.app` | VM | the driver under another bundle id: `foreigntap <recreate\|dropsynthetic\|copy> <ms>` is another app's key tap at the HID point (like Logi Options+'s key input modifier), started before VisKey so it sits behind VisKey's tap (`run_matrix --foreign-tap recreate:2`) |
+| `human_type.py` | host | types a corpus like a person (lognormal gaps, pauses, real key overlap via `{KD:c}`/`{KU:c}`) into any app, e.g. Orca's chat composer, reading it back over the clipboard (no Accessibility) |
+| `corpus_chat.tsv` | host | Vietnamese chat sentences, including the ones that came out wrong in Orca on a user's Mac |
+| `cdp_eval.py` | VM | JavaScript in an Electron app started with `--remote-debugging-port` / `--inspect` (read an editor, keep it busy) |
+
+VisKey injects its replacements at the session tap (`injectPath` = `session`, the default) so that
+other apps' key taps at the HID point never see them; `proxy` (right behind VisKey's own tap, the
+1.1.0-beta.6 behaviour) and `auto` (session only while another app's key tap is found) are kept as a
+fallback switch: `run_matrix.py --inject-path proxy --foreign-tap recreate:2` shows the difference.
 
 VisKey's test hooks (`defaults write org.viskey.inputmethod debugStallHook -bool true` — main-thread
 stalls on request by distributed notification, any local process can send it — and `debugTrace`, a
