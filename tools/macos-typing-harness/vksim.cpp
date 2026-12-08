@@ -63,7 +63,12 @@ int main(int argc, char **argv) {
                 else if (t == "RIGHT") { eng.reset(); if (caret < screen.size()) caret++; }
                 else if (t == "HOME") { eng.reset(); caret = 0; }
                 else if (t == "END" || t == "CLICK") { eng.reset(); caret = screen.size(); }
-                else if (t == "SHIFTDOWN" || t == "SHIFTUP" || t == "AXINFO" || t.rfind("SLEEP:", 0) == 0) {}
+                else if (t == "SHIFTDOWN" || t == "SHIFTUP" || t == "AXINFO" || t.rfind("SLEEP:", 0) == 0 ||
+                         t.rfind("KU:", 0) == 0) {}
+                else if (t.rfind("KD:", 0) == 0 && t.size() == 4) {  // a key going down = that key typed
+                    auto r = vi ? eng.process_key(t[3]) : viskey::KeyProcessResult{};
+                    if (r.handled) apply(r.backspaces, r.commit_text); else apply(0, std::string(1, t[3]));
+                }
                 // Text replaced / focus moved without a key VisKey sees: the intended behaviour is a
                 // fresh word (AX cross-check, focus observer). AXFOCUS targets a field that the case
                 // cleared beforehand, and that field is the one read back.

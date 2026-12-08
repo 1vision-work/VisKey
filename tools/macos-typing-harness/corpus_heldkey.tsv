@@ -1,0 +1,18 @@
+# id	keys	expected	tag   ({KD:c} key down without release = a key still held while the next ones are typed)
+# The owner's lost replacements: the vowel key was still down when the tone key came, and VisKey's
+# text event (then sent as key code 0 = A) arrived marked as an autorepeat of the held A and was dropped.
+h01	l{KD:a}f{KU:a} 	là 	held
+h02	m{KD:a}f{KU:a} 	mà 	held
+h03	ph{KD:a}ir{KU:a} 	phải 	held
+h04	c{KD:a}r{KU:a} 	cả 	held
+h05	t{KD:a}r{KU:a} 	tả 	held
+h06	c{KD:a}wn{KU:a}s 	cắn 	held
+h07	l{KD:a}wm{KU:a}s 	lắm 	held
+h08	s{KD:a}wp{KU:a}s 	sắp 	held
+h09	th{KD:a}{KD:a}{KU:a}tj 	thật 	held
+h10	nh{KD:a}wn{KU:a}s 	nhắn 	held
+h11	n{KD:a}of{KU:a} 	nào 	held
+h12	v{KD:a}of{KU:a} 	vào 	held
+h13	ng{KD:o}{KD:a}{KU:o}if{KU:a} 	ngoài 	held
+h14	d{KD:d}{KU:d}{KD:a}a{KU:a}u 	đâu 	held
+h15	l{KD:a}mf{KU:a} ddi 	làm đi 	held

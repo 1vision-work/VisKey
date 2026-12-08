@@ -191,6 +191,7 @@ Khi push tag `v*`, CI tạo một **pre-release** trên trang [Releases](https:/
    tccutil reset Accessibility org.viskey.inputmethod
    open /Applications/VisKey.app
    ```
+4. Nên tắt **System Settings → Keyboard → Text Input → Edit… → Correct spelling automatically** (và *Capitalize words automatically*). Khi bật, macOS tự "sửa" chữ tiếng Việt đã gõ đúng bằng từ điển tiếng Việt của nó, ví dụ `đi` → `dì`, `đái` → `đại`, `lum` → `lùm`. Lỗi này do macOS, không phải VisKey. VisKey chỉ báo khi các tuỳ chọn này đang bật, không tự đổi.
 
 ### 5.2. Linux (Debian, Ubuntu, Mint, Pop!_OS…)
 ```bash

@@ -176,6 +176,10 @@ if [ "$EXTRA" = 1 ]; then
   # sentences that came out wrong, replayed with the same engine settings.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --corpus "$HERE/corpus_norestore.tsv" \
     --config norestore+modern --variant norestore
+  # A key still held when the next keys come (fast typing): VisKey's text must not arrive as an
+  # autorepeat of the held key (it was sent as key code 0 = A: "laf" with A down -> "l").
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30 --corpus "$HERE/corpus_heldkey.tsv" --variant heldkey
+  case ",$APPS," in *,chrome,*) python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps chrome --delays 30 --corpus "$HERE/corpus_heldkey.tsv" --variant heldkey ;; esac
   # VI/EN hotkey immediately followed by typing.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30,0 --corpus "$HERE/corpus_toggle.tsv" --variant toggle
 fi
