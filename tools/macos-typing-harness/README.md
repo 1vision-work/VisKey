@@ -62,6 +62,7 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 | `corpus_axcheck.tsv`, `corpus_focus.tsv` | host | text replaced over AX during a pause (cross-check), focus moved to another field without a key/click |
 | `corpus_norestore.tsv` | host | auto-restore off + modern orthography (`run_matrix.py --config norestore+modern`): sentences that came out wrong on such an install, Telex `ooo` escapes, keyboard rollover (next word's first letter before the space), Backspace into those words |
 | `corpus_heldkey.tsv` | host | a key still held while the next ones are typed (`{KD:a}`…`{KU:a}`): the owner's lost replacements ("làm" -> "l", "nhắn" -> "nắn", "thật" -> "tật") |
+| `keycode_output.m` | host | in how many installed keyboard layouts each virtual key code gives output; VisKey's text key code (`kVKUnicodeKeyCode` = 0x44) must give none |
 | `corpus_pause.tsv`, `corpus_toggle.tsv` | host | 300–500 ms pauses inside words (the cross-check must never reset a correct word); VI/EN hotkey immediately followed by typing |
 | `ce.html`, `hidden.html` | VM | a contenteditable editor, and a Docs-like editor typing into a hidden, always-emptied textarea (read back from the title) |
 | `seed_history.sh safari chrome` | VM | typed-URL history (`tooi.test`, `vieet.test`, … served locally) so address bars complete while words are rewritten |

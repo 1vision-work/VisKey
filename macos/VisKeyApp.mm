@@ -43,12 +43,14 @@ static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event m
 // for a code that is already down is marked as an autorepeat (kCGKeyboardEventAutorepeat = 1),
 // and apps drop autorepeated keys or treat them as a held key: Cocoa text views with press-and-hold,
 // Chromium / Electron. VisKey used to send its text as key code 0, the physical A key. When A was
-// still held (fast typing: "laf", "naof", "thaatj"), the text event arrived marked as a repeat of
-// A and was ignored while the Backspaces before it went through: "là" -> "l", "phải" -> "ph",
-// "thật" -> "tật". 0x46 is unassigned in the Mac virtual key table (between the keypad's "." "*"
-// "+" and "Clear"), so it is never down, and apps that look at the key code see no letter, keypad
-// or function key.
-static const CGKeyCode kVKUnicodeKeyCode = 0x46;
+// still held (fast typing: "laf", "nhaw"), the text event arrived marked as a repeat of A and was
+// ignored while the Backspaces before it went through: "là" -> "l", "nhắn" -> "nắn".
+// 0x44 is not an Apple key (no kVK_ constant), and no installed keyboard layout gives it any output
+// (UCKeyTranslate over all 264 layouts of macOS 26, every modifier combination: nothing, except
+// U+0000 in Unicode Hex Input). Apps that work the characters out again from the key code (Firefox's
+// keyCode, terminals' key reporting, Java / Qt toolkits) therefore see no character, not a letter,
+// arrow or "+". (0x46, used briefly, gives U+001C or "+" in every layout.)
+static const CGKeyCode kVKUnicodeKeyCode = 0x44;
 
 @interface VisKeyController : NSObject <NSApplicationDelegate, NSPopoverDelegate, VKAppActions>
 @property (strong, nonatomic) NSStatusItem *statusItem;
