@@ -7,6 +7,29 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>VisKey macOS updates</description>
     <language>vi</language>
     <item>
+      <title>VisKey 1.1.0-beta.7</title>
+      <pubDate>Wed, 09 Dec 2026 14:40:07 GMT</pubDate>
+      <sparkle:version>92</sparkle:version>
+      <sparkle:shortVersionString>1.1.0-beta.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+      <sparkle:channel>beta</sparkle:channel>
+      <sparkle:fullReleaseNotesLink>https://github.com/1vision-work/VisKey/releases/tag/v1.1.0-beta.7</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown">## VisKey 1.1.0-beta.7
+
+**Sửa lỗi mất chữ khi gõ nhanh (macOS).** Khi phím nguyên âm chưa nhả hẳn mà đã gõ phím dấu ("lamf" → "l", "naof" → "n", "nhắn" → "nắn"), macOS coi chữ VisKey gửi là phím A đang giữ lặp lại và ứng dụng bỏ qua nó. VisKey giờ gửi chữ bằng một mã phím không bàn phím nào có, nên không còn mất chữ trong Notes, TextEdit, Safari, Chrome, Edge và các ứng dụng Electron (Orca, VS Code…).
+
+- Spotlight: VisKey nhận ra Spotlight sau khi bấm Cmd+Space mà không làm chậm việc gõ; trên máy bận không còn mất phím hay để chữ chưa chuyển.
+- Tắt "tự động khôi phục tiếng Anh": dấu đã đặt không còn bị dời chỗ, và "oo" đã thoát không còn bị thêm dấu.
+- Lời khuyên: tắt *System Settings → Keyboard → Text Input → Correct spelling automatically*. Từ điển tiếng Việt của macOS tự sửa chữ đúng thành chữ khác (đi → dì, đái → đại).
+
+**Fixed lost letters when typing fast (macOS).** When the vowel key was still down as the tone key was pressed ("lamf" → "l", "naof" → "n", "nhắn" → "nắn"), macOS treated VisKey's text as the held A key repeating, and apps ignored it. VisKey now sends its text with a key code that no keyboard has. Letters are no longer lost in Notes, TextEdit, Safari, Chrome, Edge or Electron apps (Orca, VS Code…).
+
+- Spotlight: VisKey detects Spotlight after Cmd+Space without slowing down typing, so a busy Mac no longer loses keys or leaves words unconverted.
+- With auto-restore of English off, a placed tone mark no longer moves, and an escaped "oo" no longer gets a tone.
+- Advice: turn off *System Settings → Keyboard → Text Input → Correct spelling automatically*. Its Vietnamese dictionary rewrites correct words (đi → dì, đái → đại).</description>
+      <enclosure url="https://github.com/1vision-work/VisKey/releases/download/v1.1.0-beta.7/VisKey-1.1.0-beta.7-macOS.zip" length="1778421" type="application/octet-stream" sparkle:edSignature="IlUzFayLGnhKiCDIEMmybWrsnVoxgk0D4LXQY94/kG0CSCpGJnKeHG0XwMoRtijDb/AWAfLxn6OPPeT+BIqbDQ=="></enclosure>
+    </item>
+    <item>
       <title>VisKey 1.1.0-beta.6</title>
       <pubDate>Fri, 04 Dec 2026 12:14:31 GMT</pubDate>
       <sparkle:version>85</sparkle:version>
@@ -18,6 +41,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: wPVS2Y1/ShzeR8L9lkwL5v071NB8H5w3ubY5mhrXc8ml5jgy7HFqqaI1f6NQbexD25lbA9ZC9eWf8HZz0pX6Dw==
-length: 1359
+edSignature: FEQpoTi5OmBTyAuDEQU9jQqh/Z6usVtuvjv6Cb2IiCfTXorKMfTOoDddkU7N2f3O3HZ6qgJ5jnOTB5kautKvDA==
+length: 4100
 -->
