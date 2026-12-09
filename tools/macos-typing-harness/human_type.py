@@ -39,7 +39,7 @@ def schedule(keys, prof, rng):
     if PROFILES[prof] is None:
         return keys
     med, sigma, hold, pause, think = PROFILES[prof]
-    events, t = [], 0.0
+    events, t, up_at = [], 0.0, {}
     for i, ch in enumerate(keys):
         if i:
             gap = med * rng.lognormvariate(0, sigma)
@@ -50,7 +50,13 @@ def schedule(keys, prof, rng):
                 gap += rng.uniform(500, 1500)
             t += max(gap, 8)
         if ch in UNSHIFTED:
+            # A key cannot go down again before it is released (a double letter, or the same letter two
+            # keys later in a fast burst): its earlier release moves to just before this press.
+            if ch in up_at and events[up_at[ch]][0] >= t:
+                _, kind, tok = events[up_at[ch]]
+                events[up_at[ch]] = (t - 2, kind, tok)   # the press before was >= 8 ms earlier
             events.append((t, 0, '{KD:%s}' % ch))
+            up_at[ch] = len(events)
             events.append((t + rng.uniform(*hold), 1, '{KU:%s}' % ch))
         else:  # shifted characters: typed whole (real Shift press, see vkTypeChar)
             events.append((t, 0, ch))
