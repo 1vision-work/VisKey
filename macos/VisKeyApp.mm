@@ -39,10 +39,11 @@
 static const int64_t kVisKeyEventMagic = 0x564B5821; // 'VKX!' synthetic event marker
 
 // Virtual key code of the key events that carry VisKey's text (CGEventKeyboardSetUnicodeString).
-// It must be a code no keyboard sends. The window server tracks which keys are down. A key-down
-// for a code that is already down is marked as an autorepeat (kCGKeyboardEventAutorepeat = 1),
-// and apps drop autorepeated keys or treat them as a held key: Cocoa text views with press-and-hold,
-// Chromium / Electron. VisKey used to send its text as key code 0, the physical A key. When A was
+// It must be a code no keyboard sends. The window server tracks which keys are physically down. A
+// key-down for a code that is down is marked as an autorepeat (kCGKeyboardEventAutorepeat = 1) on its
+// way to the app, whatever the poster set in that field (setting it to 0 does not help: tested in a VM
+// with a held key on its virtual keyboard), and apps drop autorepeated keys or treat them as a held
+// key: Cocoa text views with press-and-hold, Chromium / Electron. VisKey used to send its text as key code 0, the physical A key. When A was
 // still held (fast typing: "laf", "nhaw"), the text event arrived marked as a repeat of A and was
 // ignored while the Backspaces before it went through: "là" -> "l", "nhắn" -> "nắn".
 // 0x44 is not an Apple key (no kVK_ constant), and no installed keyboard layout gives it any output
@@ -689,7 +690,6 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
     auto postKey = [&](CGKeyCode keyCode, bool keyDown) {
         CGEventRef ev = CGEventCreateKeyboardEvent(source, keyCode, keyDown);
         CGEventSetFlags(ev, 0); // a held Shift/Option must not turn Delete into another combo
-        CGEventSetIntegerValueField(ev, kCGKeyboardEventAutorepeat, 0);
         CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kVisKeyEventMagic);
         if (keyDown) VKNotePosted(0);
         post(ev);
@@ -702,8 +702,6 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CGEventRef up   = CGEventCreateKeyboardEvent(source, kVKUnicodeKeyCode, false);
         CGEventSetFlags(down, 0);
         CGEventSetFlags(up, 0);
-        CGEventSetIntegerValueField(down, kCGKeyboardEventAutorepeat, 0);
-        CGEventSetIntegerValueField(up,   kCGKeyboardEventAutorepeat, 0);
         CGEventSetIntegerValueField(down, kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventSetIntegerValueField(up,   kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventKeyboardSetUnicodeString(down, len, chars);
