@@ -90,6 +90,15 @@ VisKey keeps its settings on your computer only:
 
 None of this is transmitted anywhere. Uninstalling VisKey and deleting these locations removes it.
 
+**macOS diagnostic trace (off by default).** `defaults write org.viskey.inputmethod debugTrace -bool
+true` makes VisKey write diagnostic lines to the local system log (Console / `/usr/bin/log`) until it
+is switched off again. They contain keystroke-timing metadata: for each word replacement the number
+of Backspaces, the length of the inserted text, the time since the previous key and how long VisKey
+took, where each injected key was delivered (process id and bundle id of the receiving app) and app
+switches, clicks and event-tap timeouts. They never contain the text you type, your keys or key
+codes, and they stay on your Mac like any other system log entry; nothing is sent anywhere. Only
+switch it on when asked to investigate a typing problem.
+
 ## Other connections
 
 - **Links you click** (project page, issues, releases, license) are opened in your default web

@@ -16,7 +16,9 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#include <os/log.h>
 #include <atomic>
+#include <memory>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -155,11 +157,7 @@ static std::vector<std::u32string> gWordScreens;
 // [tap] Uptime (ns) when the previous key reached the tap.
 static uint64_t gLastKeyNs = 0;
 
-// [tap] Cached answer of VKSpotlightHasFocus(): -1 = not asked since the last reset. Every way focus
-// can move (Cmd-Space, other Cmd shortcuts, clicks, app switches, AX focus change) resets the
-// engine, which drops it.
-static int gSpotlightOpenCache = -1;
-static pid_t gSpotlightPid = 0;  // owner of the open Spotlight window (valid while the cache says open)
+static pid_t gSpotlightPid = 0;  // [tap] owner of the open Spotlight window (valid while it is open)
 
 // [tap] The focused text element, looked up over Accessibility at most once per reset and only when
 // a replacement needs it (see VKCurrentFocus).
@@ -170,6 +168,8 @@ struct VKFocus {
     NSString *bundle = nil;        // bundle id of the process that owns the focused element
     bool completionField = false;  // search field / Spotlight: inline completion handled with AX + Forward Delete
     bool textAX = false;           // AXSelectedTextRange answered (cleared on an error or timeout)
+    bool spotlight = false;        // looked up while Spotlight was open
+    unsigned spotlightAnswers = 0; // Spotlight answers seen when looked up (see VKCurrentFocus)
 };
 static VKFocus gFocus;
 
@@ -182,7 +182,6 @@ static void resetEngine() {
     gEngine.reset();
     gLastRawWord.clear();
     gWordScreens.clear();
-    gSpotlightOpenCache = -1;
     VKForgetFocus();
 }
 
@@ -190,10 +189,15 @@ static void resetEngine() {
 static uint64_t gLastEventResetNs = 0;
 static uint64_t VKNowNs(void);
 
+static void VKWatchSpotlight(void);
+
 /// Reset caused by an input event VisKey saw (click, Tab, arrows, shortcut, app switch).
-static void resetEngineForEvent() {
+/// `spotlightMayChange`: a modifier shortcut, a click, Esc or Return, the events that open or close
+/// the Spotlight panel, which is then looked for again in the background.
+static void resetEngineForEvent(bool spotlightMayChange = false) {
     resetEngine();
     gLastEventResetNs = VKNowNs();
+    if (spotlightMayChange) VKWatchSpotlight();
 }
 
 static unsigned long VKModsFromCGFlags(CGEventFlags flags) {
@@ -278,11 +282,26 @@ static bool VKAvoidsAX(pid_t pid, NSString *bundle) {
     return avoid;
 }
 
-/// Whether the Spotlight panel is open (it takes keyboard focus while the app behind it stays
-/// frontmost, so the frontmost bundle id does not tell). Looks for an on-screen Spotlight window,
-/// which needs no Accessibility round trip; asked at most once per focus change (see resetEngine).
-static bool VKSpotlightHasFocus(void) {
-    if (gSpotlightOpenCache >= 0) return gSpotlightOpenCache == 1;
+// Spotlight-open state. Spotlight takes keyboard focus while the app behind it stays frontmost, so
+// the frontmost bundle id does not tell; an on-screen Spotlight window does. Listing the windows is
+// a window-server round trip that grows with the number of windows and with load (tens of ms on a
+// busy Mac), far too slow for the event tap, which holds every key until it answers and is switched
+// off by the system when it answers late (keys then pass unconverted and replacements go missing).
+// So the tap never lists windows: it reads the last answer of a background watcher. The events that
+// open or close the panel (a modifier shortcut, a click, Esc, Return) reach VisKey before Spotlight
+// has reacted to them, so each one starts a short burst of looks: at once and again after 60, 150,
+// 300 and 800 ms, stopping as soon as the answer changes or a newer burst takes over.
+static dispatch_queue_t gSpotlightQueue = NULL;
+static std::atomic<bool> gSpotlightOpenAsync{false};
+static std::atomic<pid_t> gSpotlightPidAsync{0};
+static std::atomic<unsigned> gSpotlightAnswers{0};   // bumped whenever the answer changes
+static std::atomic<unsigned> gSpotlightBurst{0};     // newest burst (older bursts stop)
+static std::atomic<int> gDebugSlowWindowListMs{0};   // test hook `debugSlowWindowListMs` (VM harness only)
+
+/// Lists the on-screen windows (background queue only). Returns whether a Spotlight panel shows.
+static bool VKSpotlightWindowOpen(pid_t *pid) {
+    const int slow = gDebugSlowWindowListMs.load(std::memory_order_relaxed);
+    if (slow > 0) usleep((useconds_t)MIN(slow, 3000) * 1000);
     bool open = false;
     CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
                                                     kCGNullWindowID);
@@ -293,13 +312,49 @@ static bool VKSpotlightHasFocus(void) {
             if ([w[(id)kCGWindowLayer] intValue] > 0 && [b[@"Height"] doubleValue] > 30 &&
                 [w[(id)kCGWindowAlpha] doubleValue] > 0) {
                 open = true;
-                gSpotlightPid = [w[(id)kCGWindowOwnerPID] intValue];
+                *pid = [w[(id)kCGWindowOwnerPID] intValue];
                 break;
             }
         }
         CFRelease(windows);
     }
-    gSpotlightOpenCache = open ? 1 : 0;
+    return open;
+}
+
+/// [spotlight queue] One look; true when the answer changed.
+static bool VKSpotlightLook(void) {
+    pid_t pid = 0;
+    const bool open = VKSpotlightWindowOpen(&pid);
+    const bool changed = open != gSpotlightOpenAsync.load() || (open && pid != gSpotlightPidAsync.load());
+    gSpotlightPidAsync = pid;
+    gSpotlightOpenAsync = open;
+    if (changed) gSpotlightAnswers++;
+    return changed;
+}
+
+/// [tap] Starts a burst of background looks (see above).
+static void VKWatchSpotlight(void) {
+    if (!gSpotlightQueue) {
+        gSpotlightQueue = dispatch_queue_create("org.viskey.spotlight-state",
+                                                dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    }
+    const unsigned burst = ++gSpotlightBurst;
+    static const int64_t kAfterMs[] = {0, 60, 150, 300, 800};
+    auto stillWanted = [burst]() { return gSpotlightBurst.load() == burst; };
+    auto changed = std::make_shared<std::atomic<bool>>(false);
+    for (int64_t ms : kAfterMs) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * (int64_t)NSEC_PER_MSEC), gSpotlightQueue, ^{
+            // A newer burst covers what comes after it; an answer that changed ends this one.
+            if (*changed || (ms > 0 && !stillWanted())) return;
+            if (VKSpotlightLook() && ms > 0) *changed = true;
+        });
+    }
+}
+
+/// [tap] Whether the Spotlight panel is open, by the latest background answer (no window list).
+static bool VKSpotlightHasFocus(void) {
+    const bool open = gSpotlightOpenAsync.load();
+    if (open) gSpotlightPid = gSpotlightPidAsync.load();
     return open;
 }
 
@@ -374,9 +429,20 @@ static id VKAXMultiValue(NSArray *values, NSUInteger i) {
 /// per reset, and only when a replacement needs it. The owner comes from the element's pid, not
 /// from the frontmost app (Spotlight takes focus while another app stays frontmost).
 static VKFocus &VKCurrentFocus(void) {
-    if (gFocus.known) return gFocus;
+    const unsigned answers = gSpotlightAnswers.load();
+    if (gFocus.known) {
+        // Spotlight opened or closed since the lookup (its answer arrives after the shortcut that
+        // opened it): look again for the element that has focus now.
+        if (answers == gFocus.spotlightAnswers || VKSpotlightHasFocus() == gFocus.spotlight) {
+            gFocus.spotlightAnswers = answers;
+            return gFocus;
+        }
+        VKForgetFocus();
+    }
     gFocus.known = true;
     const bool spotlight = VKSpotlightHasFocus();
+    gFocus.spotlight = spotlight;
+    gFocus.spotlightAnswers = answers;
     // Chromium/Electron/Firefox: no AX at all (see VKAvoidsAX) unless Spotlight sits in front of them.
     if (!spotlight && VKAvoidsAX(gFrontPid, gFrontBundle)) return gFocus;
     if (!AXIsProcessTrusted()) return gFocus;
@@ -581,6 +647,9 @@ static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u3
     return true;
 }
 
+static void VKNotePosted(int units);
+static void VKLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
 // Replacement events are posted through the tap proxy of the key being handled, so they enter
 // the event stream right where that key was and stay ahead of keys already queued behind it.
 // (CGEventPost to the session tap is a separate path: when keys arrive back-to-back, queued real
@@ -590,7 +659,10 @@ static bool VKPlanReplacement(const viskey::KeyProcessResult &res, const std::u3
 static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const std::string &commitText,
                                   const VKReplacePlan &plan) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-    if (!source) return;
+    if (!source) {
+        VKLog(@"[VisKey] replacement dropped: CGEventSourceCreate failed");
+        return;
+    }
 
     auto post = [&](CGEventRef ev) {
         if (proxy) {
@@ -604,6 +676,7 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CGEventRef ev = CGEventCreateKeyboardEvent(source, keyCode, keyDown);
         CGEventSetFlags(ev, 0); // a held Shift/Option must not turn Delete into another combo
         CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kVisKeyEventMagic);
+        if (keyDown) VKNotePosted(0);
         post(ev);
         CFRelease(ev);
     };
@@ -617,6 +690,7 @@ static void sendReplacementEvents(CGEventTapProxy proxy, int backspaces, const s
         CGEventSetIntegerValueField(up,   kCGEventSourceUserData, kVisKeyEventMagic);
         CGEventKeyboardSetUnicodeString(down, len, chars);
         CGEventKeyboardSetUnicodeString(up,   len, chars);
+        VKNotePosted((int)len);
         post(down);
         post(up);
         CFRelease(down);
@@ -715,15 +789,149 @@ static VKAXEdit VKAXReplace(const VKReplacePlan &plan, const std::string &text) 
     return VKAXEdit::Unknown;
 }
 
-// Test/diagnostic trace of each replacement decision (defaults `debugTrace`, harness only).
+// Diagnostic trace (defaults `debugTrace`, off by default; meant for test VMs and for a short,
+// consented session on a user's Mac). It never logs typed text: only counts, lengths, timings,
+// bundle ids and pids. Lines start with "[VisKey]" (read them with /usr/bin/log, not zsh's `log`).
 static bool gDebugTrace = false;
+static uint64_t gTraceKeyNs = 0;     // [tap] when the key being handled reached the tap
+static uint64_t gTraceGapNs = 0;     // [tap] time since the key before it
+
+/// Logs one line with every argument public: the unified log redacts dynamic strings from NSLog
+/// ("<private>"), and these lines hold only bundle ids, pids, counts and timings.
+static void VKLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    // Written from a background queue: the tap thread only formats the line.
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.trace", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        os_log(OS_LOG_DEFAULT, "%{public}s", line.UTF8String);
+    });
+}
+
+/// Like VKLog for a delivery line: the target pid's bundle id is looked up on the log queue.
+static void VKLogDelivery(unsigned seq, int units, pid_t target, double ms) {
+    static dispatch_queue_t queue = dispatch_queue_create("org.viskey.trace-delivery", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(queue, ^{
+        NSString *bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:target].bundleIdentifier ?: @"?";
+        NSString *what = units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace";
+        os_log(OS_LOG_DEFAULT, "%{public}s",
+               [NSString stringWithFormat:@"[VisKey] delivery #%u: %@ -> pid %d (%@) after %.1f ms", seq, what,
+                                          target, bundle, ms].UTF8String);
+    });
+}
+#define VKTrace(...) do { if (gDebugTrace) VKLog(__VA_ARGS__); } while (0)
+
+// Delivery check (debugTrace only): a listen-only tap at the annotated session point, the last
+// stop before an app's event queue, sees every VisKey-injected key down after all other HID and
+// session taps, together with the pid the window server routes it to. Each replacement's events
+// are queued here when posted and matched when seen, so a log shows whether the Backspaces and the
+// text both reached the app the word is typed in, how long it took, and which ones never arrived.
+struct VKPostedKey {
+    uint64_t postedNs;
+    int units;       // 0 = Backspace / Delete / Forward Delete, > 0 = text event of that many UTF-16 units
+    unsigned seq;    // replacement number
+};
+static std::vector<VKPostedKey> gPostedKeys;   // [tap] posted, not seen yet (oldest first)
+static unsigned gReplaceSeq = 0;               // [tap]
+static CFMachPortRef gDeliveryTap = NULL;      // [tap]
+static CFRunLoopSourceRef gDeliverySource = NULL;
+static const uint64_t kVKDeliveryLostNs = 1000 * 1000 * 1000ULL;
+
+static void VKNotePosted(int units) {
+    if (!gDeliveryTap) return;
+    if (gPostedKeys.size() > 256) gPostedKeys.erase(gPostedKeys.begin(), gPostedKeys.begin() + 128);
+    gPostedKeys.push_back({VKNowNs(), units, gReplaceSeq});
+}
+
+static void VKReportLostPosts(uint64_t now) {
+    while (!gPostedKeys.empty() && now - gPostedKeys.front().postedNs > kVKDeliveryLostNs) {
+        const VKPostedKey &k = gPostedKeys.front();
+        VKLog(@"[VisKey] delivery #%u: %@ NOT seen at the session tap after %llu ms",
+              k.seq, k.units ? [NSString stringWithFormat:@"text(%d)", k.units] : @"backspace",
+              (now - k.postedNs) / 1000000ULL);
+        gPostedKeys.erase(gPostedKeys.begin());
+    }
+}
+
+static CGEventRef VKDeliveryCallback(CGEventTapProxy, CGEventType type, CGEventRef event, void *) {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        VKLog(@"[VisKey] delivery tap disabled (%d), re-enabling", (int)type);
+        if (gDeliveryTap) CGEventTapEnable(gDeliveryTap, true);
+        return event;
+    }
+    if (type != kCGEventKeyDown || CGEventGetIntegerValueField(event, kCGEventSourceUserData) != kVisKeyEventMagic) {
+        return event;
+    }
+    const uint64_t now = VKNowNs();
+    UniChar chars[16];
+    UniCharCount n = 0;
+    const CGKeyCode code = (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    const bool deletion = code == kVK_Delete || code == kVK_ForwardDelete;
+    if (!deletion) CGEventKeyboardGetUnicodeString(event, 16, &n, chars);
+    const int units = deletion ? 0 : (int)n;
+    const pid_t target = (pid_t)CGEventGetIntegerValueField(event, kCGEventTargetUnixProcessID);
+    // Match the oldest posted event of the same kind; anything older than it was skipped.
+    size_t i = 0;
+    while (i < gPostedKeys.size() && (gPostedKeys[i].units == 0) != (units == 0)) i++;
+    if (i < gPostedKeys.size()) {
+        const VKPostedKey k = gPostedKeys[i];
+        if (k.units != units) {
+            VKLog(@"[VisKey] delivery #%u: text arrived with %d units, %d posted", k.seq, units, k.units);
+        }
+        VKLogDelivery(k.seq, units, target, (now - k.postedNs) / 1e6);
+        gPostedKeys.erase(gPostedKeys.begin() + (long)i);
+    } else {
+        VKLog(@"[VisKey] delivery: unexpected injected %@ -> pid %d",
+              units ? [NSString stringWithFormat:@"text(%d)", units] : @"backspace", target);
+    }
+    VKReportLostPosts(now);
+    return event;
+}
+
+/// [tap] Creates / removes the delivery-check tap when debugTrace is switched on / off.
+/// Lives only alongside the main tap (which exists only while VisKey is trusted): created with it,
+/// removed with it and rebuilt with it after Accessibility is revoked and granted again, so it can
+/// never be the one asking for a permission.
+static void VKSetDeliveryCheck(bool on) {
+    on = on && gTap != NULL && AXIsProcessTrusted();
+    if (on == (gDeliveryTap != NULL)) return;
+    if (!on) {
+        CFRunLoopSourceInvalidate(gDeliverySource);
+        CFRelease(gDeliverySource);
+        CGEventTapEnable(gDeliveryTap, false);
+        CFMachPortInvalidate(gDeliveryTap);
+        CFRelease(gDeliveryTap);
+        gDeliveryTap = NULL;
+        gDeliverySource = NULL;
+        gPostedKeys.clear();
+        return;
+    }
+    gDeliveryTap = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionListenOnly,
+                                    CGEventMaskBit(kCGEventKeyDown), VKDeliveryCallback, NULL);
+    if (!gDeliveryTap) {
+        VKLog(@"[VisKey] debugTrace: could not create the delivery-check tap");
+        return;
+    }
+    gDeliverySource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, gDeliveryTap, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), gDeliverySource, kCFRunLoopCommonModes);
+    CGEventTapEnable(gDeliveryTap, true);
+    VKLog(@"[VisKey] debugTrace on: replacement and delivery lines follow (no typed text is logged)");
+}
 
 static void VKApplyReplacement(CGEventTapProxy proxy, const viskey::KeyProcessResult &res, const VKReplacePlan &plan) {
     VKAXEdit ax = plan.axReplace ? VKAXReplace(plan, res.commit_text) : VKAXEdit::NotApplied;
+    ++gReplaceSeq;
     if (gDebugTrace) {
-        NSLog(@"[VisKey] replace bs=%d owner=%@ completionField=%d textAX=%d ax=%d axResult=%d range=%ld,%ld fwdDel=%d u202f=%d",
-              res.backspaces, gFocus.bundle, gFocus.completionField, gFocus.textAX, plan.axReplace, (int)ax,
-              (long)plan.axRange.location, (long)plan.axRange.length, plan.clearCompletion, plan.u202f);
+        NSString *text = [NSString stringWithUTF8String:res.commit_text.c_str()] ?: @"";
+        VKLog(@"[VisKey] replace #%u bs=%d text=%lu owner=%@ front=%@ focusApp=%@ completionField=%d textAX=%d ax=%d "
+              @"axResult=%d range=%ld,%ld fwdDel=%d u202f=%d gap=%.0fms planned=%.1fms",
+              gReplaceSeq, res.backspaces, (unsigned long)text.length,
+              gFocus.bundle.length ? gFocus.bundle : gFrontBundle, gFrontBundle, gFocus.bundle ?: @"-",
+              gFocus.completionField, gFocus.textAX, plan.axReplace, (int)ax, (long)plan.axRange.location,
+              (long)plan.axRange.length, plan.clearCompletion, plan.u202f,
+              gTraceGapNs == UINT64_MAX ? -1.0 : gTraceGapNs / 1e6, (VKNowNs() - gTraceKeyNs) / 1e6);
     }
     if (ax == VKAXEdit::Applied) return;
     if (ax == VKAXEdit::Unknown) {
@@ -832,6 +1040,8 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     const uint64_t now = VKNowNs();
     const uint64_t gapNs = gLastKeyNs ? now - gLastKeyNs : UINT64_MAX;
     gLastKeyNs = now;
+    gTraceKeyNs = now;
+    gTraceGapNs = gapNs;
 
     // While the user records a hotkey in Settings, let every key through untouched.
     if (gHotkeyRecording.load(std::memory_order_relaxed)) {
@@ -878,7 +1088,7 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     }
 
     if (cmdPressed || ctrlPressed || optPressed) {
-        resetEngineForEvent();
+        resetEngineForEvent(true);
         return event;
     }
 
@@ -887,7 +1097,8 @@ static CGEventRef VKHandleKeyDown(CGEventTapProxy proxy, CGEventRef event) {
     }
 
     if (VKIsWordBoundaryKey(keyCode, flags)) {
-        resetEngineForEvent();
+        // Esc / Return close the Spotlight panel.
+        resetEngineForEvent(keyCode == kVK_Escape || keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter);
         return event;
     }
 
@@ -969,6 +1180,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
             // Timeout: re-enable at once. User input / Accessibility revoked: re-enabling fails until
             // permission is back; -permissionTick then rebuilds the tap. Either way, refresh the icon.
             if (gTap) CGEventTapEnable(gTap, true);
+            VKLog(@"[VisKey] event tap disabled by %@, re-enabled (word reset)",
+                  type == kCGEventTapDisabledByTimeout ? @"timeout" : @"user input");
             resetEngine();
             dispatch_async(dispatch_get_main_queue(), ^{
                 [gController syncStatusItem];
@@ -977,7 +1190,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         }
 
         if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown || type == kCGEventOtherMouseDown) {
-            resetEngineForEvent();
+            VKTrace(@"[VisKey] click: word reset");
+            resetEngineForEvent(true);
             return event;
         }
 
@@ -990,7 +1204,14 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         if (type != kCGEventKeyDown) {
             return event;
         }
-        return VKHandleKeyDown(proxy, event);
+        const uint64_t start = VKNowNs();
+        CGEventRef out = VKHandleKeyDown(proxy, event);
+        const uint64_t took = VKNowNs() - start;
+        // The system switches a tap off when it answers late; say so whenever a key came close.
+        if (took > 250 * kVKMs || (gDebugTrace && took > 20 * kVKMs)) {
+            VKLog(@"[VisKey] slow key: the tap held it %.1f ms", took / 1e6);
+        }
+        return out;
     }
 }
 
@@ -1116,6 +1337,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     bool axCrossCheck = [defs objectForKey:@"axCrossCheck"] ? [defs boolForKey:@"axCrossCheck"] : true;
     NSDictionary *delays = [[defs dictionaryForKey:@"injectDelayUs"] copy];
     bool debugTrace = [defs boolForKey:@"debugTrace"];
+    // Test hook (VM harness only): makes the Spotlight window list this slow.
+    gDebugSlowWindowListMs = (int)[defs integerForKey:@"debugSlowWindowListMs"];
     const unsigned viSeq = gMainVIToggleSeq, methodSeq = gMainMethodToggleSeq;
     VKOnTapThread(^{
         viskey::EngineConfig next = cfg;
@@ -1133,6 +1356,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         gAXCrossCheck = axCrossCheck;
         gInjectDelayUs = delays;
         gDebugTrace = debugTrace;
+        VKSetDeliveryCheck(debugTrace);
     });
 }
 
@@ -1143,6 +1367,8 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     NSString *bundle = [app.bundleIdentifier copy] ?: @"";
     pid_t pid = app ? app.processIdentifier : 0;
     VKOnTapThread(^{
+        VKTrace(@"[VisKey] front app -> %@ (pid %d)%@: word reset", bundle, pid,
+                vietnamese ? (vietnamese.boolValue ? @", VI" : @", EN") : @"");
         resetEngineForEvent();
         gFrontBundle = bundle;
         gFrontPid = pid;
@@ -1213,6 +1439,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
         gTap = tap;
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CGEventTapEnable(tap, true);
+        VKSetDeliveryCheck(gDebugTrace);
         dispatch_async(dispatch_get_main_queue(), ^{
             [gController syncStatusItem];  // leave the "off" menu bar icon once the tap is enabled
         });
@@ -1231,6 +1458,7 @@ static CGEventRef VisKeyEventCallback(CGEventTapProxy proxy, CGEventType type, C
     self.runLoopSource = NULL;
     VKOnTapThread(^{
         if (gTap == tap) gTap = NULL;
+        VKSetDeliveryCheck(false);
         if (source) {
             CFRunLoopSourceInvalidate(source);
             CFRelease(source);

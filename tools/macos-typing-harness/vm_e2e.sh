@@ -154,6 +154,8 @@ if [ -n "$SPOTLIGHT_DELAYS" ]; then
   log "typing: Spotlight at $SPOTLIGHT_DELAYS ms"
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps spotlight --delays "$SPOTLIGHT_DELAYS" \
     --corpus "$HERE/corpus_autocomplete.tsv"
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps spotlight-fresh --delays "$SPOTLIGHT_DELAYS" \
+    --corpus "$HERE/corpus_autocomplete.tsv"
 fi
 
 if [ "$EXTRA" = 1 ]; then
@@ -163,6 +165,9 @@ if [ "$EXTRA" = 1 ]; then
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari --delays 30 --corpus "$HERE/corpus_axcheck.tsv" --variant axcheck
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps safari-focus --delays 30 --corpus "$HERE/corpus_focus.tsv" --variant focus
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30 --stall 1500 --variant stall
+  # A window list that takes 1.5 s (a busy Mac with many windows): it must stay off the event tap,
+  # or the system switches the tap off and keys pass unconverted / replacements go missing.
+  python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --slow-window-list 1500 --variant slowwindows
   # Pauses inside words in editors whose AX text is right (TextEdit, Safari) or tells nothing
   # (contenteditable, a hidden-input editor): the cross-check must never reset a correct word.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari,safari-ce,safari-hidden --delays 30 --corpus "$HERE/corpus_pause.tsv" --variant pause

@@ -51,6 +51,10 @@ APPS = {
                    skip_ids={'e08'}),         # {CLICK} at the field's edge lands outside Monaco's text
     'spotlight': dict(setup='true', bundle=None, clear='{CLEAR}', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}{SLEEP:1500}', single_line=True,
                       role='AXTextField'),
+    # The first word typed right after Cmd-Space, with no other shortcut in between ({CLEAR} would be
+    # one, and re-checks for Spotlight): VisKey learns that the panel opened only after the hotkey.
+    'spotlight-fresh': dict(setup='true', bundle=None, clear='', prefix='{ESC}{SLEEP:300}{ESC}{SLEEP:400}{CMD+SPACE}', single_line=True,
+                            role='AXTextField'),
 }
 
 def vm(args, cmd, inp=None, timeout=900):
@@ -165,6 +169,9 @@ def main():
     ap.add_argument('--max-wait', type=int, default=5400)
     ap.add_argument('--stall', type=int, default=0, help='block VisKey\'s main thread this many ms, repeatedly, while typing')
     ap.add_argument('--stall-gap', type=int, default=700, help='ms between two stalls')
+    ap.add_argument('--slow-window-list', type=int, default=0,
+                    help='make VisKey\'s Spotlight window list take this many ms (test hook debugSlowWindowListMs): '
+                         'the event tap must stay fast and lose nothing')
     args = ap.parse_args()
     corpus = args.corpus or os.path.join(HERE, f'corpus_{args.im}.tsv')
     cases = load_corpus(corpus)
@@ -175,6 +182,7 @@ def main():
     vm(args, f'defaults write org.viskey.inputmethod inputMethod {args.im}; '
              f'defaults write org.viskey.inputmethod autoRestoreEnglish -bool {"false" if "norestore" in opts else "true"}; '
              f'defaults write org.viskey.inputmethod modernOrthography -bool {"true" if "modern" in opts else "false"}; '
+             f'defaults write org.viskey.inputmethod debugSlowWindowListMs -int {args.slow_window_list}; '
              f'defaults write org.viskey.inputmethod debugStallHook -bool {"true" if args.stall else "false"}; pkill -x VisKey; sleep 1; open /Applications/VisKey.app; sleep 3')
     sim = simulate(cases, args.im, args.config)
     for app in args.apps.split(','):

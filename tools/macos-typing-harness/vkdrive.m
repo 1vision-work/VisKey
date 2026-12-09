@@ -28,6 +28,7 @@
 //   {AXSET:text} (replace the focused element's whole value over Accessibility, caret at the end:
 //                 a text change VisKey cannot see as keys, like another process or autocorrect)
 //   {SHIFTDOWN} {SHIFTUP} (physical Shift press/release, for held-Shift typing)
+//   {KD:c} {KU:c} (key c down / up alone, unshifted: overlapping presses = keyboard rollover)
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
@@ -227,6 +228,20 @@ static void typeKeys(NSString *keys, int delayMs) {
           }
         }
         else if ([tok hasPrefix:@"SLEEP:"]) { sleepMs([[tok substringFromIndex:6] intValue]); continue; }
+        else if (([tok hasPrefix:@"KD:"] || [tok hasPrefix:@"KU:"]) && tok.length == 4) {
+          // {KD:c} / {KU:c}: key c down / up on its own (unshifted keys), for keyboard rollover:
+          // the next key goes down before the previous one is released. No delay after it.
+          char c = (char)[tok characterAtIndex:3];
+          if (lookup(c, &code, &sh) && !sh) {
+            UniChar u = (UniChar)c;
+            CGEventRef e = CGEventCreateKeyboardEvent(gSrc, code, [tok hasPrefix:@"KD:"]);
+            CGEventSetFlags(e, gHeldFlags);
+            CGEventKeyboardSetUnicodeString(e, 1, &u);
+            CGEventPost(kCGHIDEventTap, e);
+            CFRelease(e);
+          }
+          continue;
+        }
         else if ([tok hasPrefix:@"BSREP:"]) {
           int reps = [[tok substringFromIndex:6] intValue];
           post(kVK_Delete, true, 0, 0); sleepMs(300);
