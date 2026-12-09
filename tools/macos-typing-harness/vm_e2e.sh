@@ -92,12 +92,14 @@ cleanup() {
 trap cleanup EXIT
 log "cloning $BASE -> $VM"
 tart clone "$BASE" "$VM"
-(tart run --no-graphics "$VM" >/dev/null 2>&1 &)
+# --vnc-experimental: Virtualization.framework's VNC server types on the VM's virtual keyboard (vnc_keys.py)
+(tart run --no-graphics --vnc-experimental "$VM" >"$BUILD/tart-run.log" 2>&1 &)
 for i in $(seq 1 60); do
   if tart exec "$VM" true >/dev/null 2>&1; then break; fi
   sleep 5
 done
 tart exec "$VM" true
+VNC_URL=$(grep -o 'vnc://[^ ]*' "$BUILD/tart-run.log" | head -1)
 sleep 20   # let the GUI session settle
 
 # --- 3. install + permissions + prefs -------------------------------------------------------
@@ -176,6 +178,15 @@ if [ "$EXTRA" = 1 ]; then
   # sentences that came out wrong, replayed with the same engine settings.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit,safari-ce --delays 30,0 --corpus "$HERE/corpus_norestore.tsv" \
     --config norestore+modern --variant norestore
+  # A key still held when the next keys come (fast typing): VisKey's text must not arrive as an
+  # autorepeat of the held key (it was sent as key code 0 = A: "laf" with A down -> "l"). Typed on the
+  # virtual keyboard over VNC: keys VKDrive posts are never held for the window server.
+  HELD_APPS="textedit safari-ce"
+  case ",$APPS," in *,chrome,*) HELD_APPS="$HELD_APPS chrome" ;; esac
+  for a in $HELD_APPS; do
+    python3 -u "$HERE/human_type.py" --vm "$VM" --vnc "$VNC_URL" --setup --app "$a" --config '' \
+      --corpus "$HERE/corpus_heldkey.tsv" --profiles asis
+  done
   # VI/EN hotkey immediately followed by typing.
   python3 -u "$HERE/run_matrix.py" --vm "$VM" --apps textedit --delays 30,0 --corpus "$HERE/corpus_toggle.tsv" --variant toggle
 fi

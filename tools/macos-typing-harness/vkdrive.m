@@ -239,6 +239,8 @@ static void typeKeys(NSString *keys, int delayMs) {
             CGEventKeyboardSetUnicodeString(e, 1, &u);
             CGEventPost(kCGHIDEventTap, e);
             CFRelease(e);
+          } else {
+            fprintf(stderr, "unknown token {%s} (KD/KU take one unshifted key)\n", tok.UTF8String);
           }
           continue;
         }
