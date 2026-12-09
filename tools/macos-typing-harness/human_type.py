@@ -6,7 +6,13 @@ through the clipboard (Cmd-A, Cmd-C, pbpaste: no Accessibility, so Chromium/Elec
 their accessibility tree off exactly as on a user's machine).
 
   python3 human_type.py --vm vk-orca --corpus corpus_chat.tsv --profiles human,fast,burst --seed 1 \
-      [--click X,Y] [--config modern] [--reps 2]
+      [--click X,Y] [--config modern] [--reps 2] [--vnc vnc://:pw@127.0.0.1:port] [--setup]
+
+--vnc types through the VM's virtual keyboard (`tart run --vnc-experimental`, see vnc_keys.py): only
+then is a held key down for the guest's window server. VKDrive's keys (CGEventPost in the guest) are
+never "held", so the lost-replacement bug (VisKey's text arriving as an autorepeat of a held A) does
+not show without --vnc. --setup opens the app first with run_matrix.py's profile for --app.
+Profile `asis` plays the corpus keys as written ({KD:c}/{KU:c} included), 30 ms apart.
 
 Timing model per profile: a lognormal gap between key presses, a hold time per key (a press that
 comes before the previous key is released is keyboard rollover, posted as separate down/up events
@@ -23,12 +29,15 @@ PROFILES = {
     'human': (150, 0.45, (70, 120), (120, 450), 0.05),
     'fast':  (75, 0.40, (70, 110), (60, 200), 0.03),
     'burst': (35, 0.35, (45, 90), (30, 90), 0.0),
+    'asis':  None,   # the corpus keys as written
 }
 UNSHIFTED = set('abcdefghijklmnopqrstuvwxyz0123456789 -=[]\\;\',./`')
 
 
 def schedule(keys, prof, rng):
     """keys -> token string with explicit down/up events and sleeps (ms)."""
+    if PROFILES[prof] is None:
+        return keys
     med, sigma, hold, pause, think = PROFILES[prof]
     events, t = [], 0.0
     for i, ch in enumerate(keys):
@@ -75,7 +84,19 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--reps', type=int, default=1)
     ap.add_argument('--only', default='')
+    ap.add_argument('--vnc', default='', help='vnc:// URL of `tart run --vnc-experimental`: type on the virtual keyboard')
+    ap.add_argument('--setup', action='store_true', help="open --app with run_matrix.py's setup first")
     a = ap.parse_args()
+    keyboard = None
+    if a.vnc:
+        from vnc_keys import VNCKeys
+        keyboard = VNCKeys(a.vnc)
+    if a.setup:
+        from run_matrix import APPS
+        prof = APPS[a.app]
+        vm(a.vm, prof['setup'])
+        if prof.get('bundle'):
+            vm(a.vm, f'open -W ~/vk/VKDrive.app --args activate {prof["bundle"]}; sleep 1')
     cases = []
     for l in open(a.corpus, encoding='utf-8'):
         if l.startswith('#') or not l.strip():
@@ -92,23 +113,31 @@ def main():
     D = 'open -W ~/vk/VKDrive.app --args'
     os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
     for prof in a.profiles.split(','):
-        path = os.path.join(HERE, 'results', f'human_{a.app}_{prof}.jsonl')
+        path = os.path.join(HERE, 'results', f'human_{a.app}_{prof}{"_vnc" if keyboard else ""}.jsonl')
         ok = n = 0
         with open(path, 'w', encoding='utf-8') as f:
             for rep in range(a.reps):
                 for c in cases:
                     toks = schedule(c['keys'], prof, rng)
                     click = f'{D} clickat {a.click.replace(",", " ")}; sleep 0.5; ' if a.click else ''
-                    vm(a.vm, f'{click}{D} type 80 {q("{CMD+a}{BS}")}; sleep 0.4; {D} type 0 {q(toks)}; sleep 0.8; '
-                             f'printf x | pbcopy; {D} type 60 {q("{CMD+a}{CMD+c}")}; sleep 0.5')
+                    if keyboard:
+                        vm(a.vm, f'{click}{D} type 80 {q("{CMD+a}{BS}")}; sleep 0.4')
+                        keyboard.play(toks, 30 if prof == 'asis' else 0)
+                        vm(a.vm, f'sleep 0.8; printf x | pbcopy; {D} type 60 {q("{CMD+a}{CMD+c}")}; sleep 0.5')
+                    else:
+                        play = f'{D} type 30 {q(toks)}' if prof == 'asis' else f'{D} type 0 {q(toks)}'
+                        vm(a.vm, f'{click}{D} type 80 {q("{CMD+a}{BS}")}; sleep 0.4; {play}; sleep 0.8; '
+                                 f'printf x | pbcopy; {D} type 60 {q("{CMD+a}{CMD+c}")}; sleep 0.5')
                     got = unicodedata.normalize('NFC', vm(a.vm, 'LANG=en_US.UTF-8 pbpaste').rstrip('\n'))
                     if got == 'x':
                         got = None
                     good = got == c['expected']
                     ok += good
                     n += 1
-                    rec = dict(app=a.app, profile=prof, rep=rep, id=c['id'], keys=c['keys'], expected=c['expected'],
-                               sim=sim.get(c['id']), got=got, tokens=toks)
+                    # im / delay / variant: analyze.py reads these files with the run_matrix.py results
+                    rec = dict(app=a.app, im='telex', delay=30 if prof == 'asis' else PROFILES[prof][0],
+                               variant=f'human-{prof}{"-vnc" if keyboard else ""}', profile=prof, rep=rep, id=c['id'],
+                               keys=c['keys'], expected=c['expected'], sim=sim.get(c['id'], ''), got=got or '', tokens=toks)
                     f.write(json.dumps(rec, ensure_ascii=False) + '\n')
                     if not good:
                         print(f'  {prof} {c["id"]}: got {got!r}\n{"":>{len(prof)+len(c["id"])+4}}want {c["expected"]!r}', flush=True)

@@ -61,7 +61,8 @@ Runner setup (once, on the Apple Silicon Mac that owns the Tart images):
 | `corpus_telex.tsv`, `corpus_vni.tsv`, `corpus_autocomplete.tsv` | host | cases: `id \t keys \t expected \t tag` |
 | `corpus_axcheck.tsv`, `corpus_focus.tsv` | host | text replaced over AX during a pause (cross-check), focus moved to another field without a key/click |
 | `corpus_norestore.tsv` | host | auto-restore off + modern orthography (`run_matrix.py --config norestore+modern`): sentences that came out wrong on such an install, Telex `ooo` escapes, keyboard rollover (next word's first letter before the space), Backspace into those words |
-| `corpus_heldkey.tsv` | host | a key still held while the next ones are typed (`{KD:a}`…`{KU:a}`): the owner's lost replacements ("làm" -> "l", "nhắn" -> "nắn", "thật" -> "tật") |
+| `corpus_heldkey.tsv` | host | a key still held while the next ones are typed (`{KD:a}`…`{KU:a}`): the owner's lost replacements ("làm" -> "l", "nhắn" -> "nắn", "thật" -> "tật"). Typed over VNC (`human_type.py --vnc … --profiles asis`): a key VKDrive posts is never held for the window server, so with VKDrive this corpus passes even on a build with the bug |
+| `vnc_keys.py` | host | key presses on the VM's virtual keyboard through Virtualization.framework's VNC server (`tart run --vnc-experimental`); a held key is then really down in the guest |
 | `keycode_output.m` | host | in how many installed keyboard layouts each virtual key code gives output; VisKey's text key code (`kVKUnicodeKeyCode` = 0x44) must give none |
 | `corpus_pause.tsv`, `corpus_toggle.tsv` | host | 300–500 ms pauses inside words (the cross-check must never reset a correct word); VI/EN hotkey immediately followed by typing |
 | `ce.html`, `hidden.html` | VM | a contenteditable editor, and a Docs-like editor typing into a hidden, always-emptied textarea (read back from the title) |
@@ -149,3 +150,9 @@ App profiles in `run_matrix.py`: `textedit`, `safari` (page textarea), `safari-u
 * `pgrep -f "<pattern>"` in a wait loop matches the loop's own command line; wait on a file instead.
 * Apps downloaded from the internet must have their quarantine attribute removed, or the
   Gatekeeper dialog blocks `open`.
+* Keys posted inside the guest (VKDrive, `CGEventPost`) never change the window server's record of
+  which keys are down, so a `{KD:a}` from VKDrive is not a held A for macOS. Bugs that depend on a
+  physically held key (an event marked as an autorepeat of it) only show with keys from the VM's
+  virtual keyboard: `vm_e2e.sh` starts the VM with `--vnc-experimental` and types `corpus_heldkey.tsv`
+  over VNC (`vnc_keys.py`). Setting `kCGKeyboardEventAutorepeat` to 0 on a posted event does not stop
+  the window server from marking it.
