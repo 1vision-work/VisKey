@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+# Pure Python package: nothing to configure or compile (the top-level CMakeLists.txt is the
+# macOS/CLI build and is not used here). Files come from scripts/linux_install_tree.sh, the same
+# list as the release .deb.
+
+include /usr/share/dpkg/pkg-info.mk
+
+# The version shown by the app and IBus: the upstream part of the package version with the Debian
+# pre-release "~" turned back into "-" (1.1.0~beta.7-1~ubuntu24.04.1 -> 1.1.0-beta.7).
+export VISKEY_VERSION = $(subst ~,-,$(DEB_VERSION_UPSTREAM))
+
+%:
+	dh $@ --buildsystem=none
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	python3 tests/test_python_engine.py
+	python3 tests/test_typing_regression.py
+endif
+
+override_dh_auto_install:
+	bash scripts/linux_install_tree.sh debian/ibus-viskey --no-doc

@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+# Linux distribution packaging, built so it does not rot. Nothing is uploaded anywhere: the owner
+# signs and uploads the PPA and AUR packages by hand (docs/PACKAGING.md).
+#   ppa: debuild -S per Ubuntu release (scripts/build_debian_source.sh), then the binary package is
+#        built from that source package the way Launchpad does, installed with that release's apt,
+#        and compared with the release .deb (same files, modes and bytes).
+#   aur: packaging/aur/PKGBUILD as published (release tarball, checksum) and against this checkout;
+#        .SRCINFO must match makepkg; the package must hold the same files as the Debian one.
+# Weekly as well, so a change in an Ubuntu or Arch image shows up without a push.
+name: Packaging
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ppa:
+    name: PPA source (${{ matrix.series }}, Ubuntu ${{ matrix.release }})
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.release }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { series: jammy, release: "22.04" }
+          - { series: noble, release: "24.04" }
+          - { series: resolute, release: "26.04" }
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git devscripts debhelper dpkg-dev lintian python3
+
+      - uses: actions/checkout@v4
+
+      - name: Container matches the series
+        run: |
+          . /etc/os-release
+          echo "$PRETTY_NAME ($VERSION_CODENAME)"
+          test "$VERSION_CODENAME" = "${{ matrix.series }}"
+
+      - name: Release .deb and PPA package have the same Depends
+        run: python3 tests/test_linux_packaging.py depends
+
+      # Twice: the second run must find the orig tarball byte-identical (Launchpad needs one orig
+      # per version for every series).
+      - name: Source package (debuild -S)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/build_debian_source.sh -o dist/ppa "${{ matrix.series }}"
+          bash scripts/build_debian_source.sh -o dist/ppa "${{ matrix.series }}"
+          ls -l dist/ppa
+          grep -q "^Distribution: ${{ matrix.series }}$" dist/ppa/*_source.changes
+
+      - name: lintian (source)
+        run: lintian --info --display-info --fail-on error dist/ppa/*.dsc
+
+      # Launchpad: unpack the .dsc, install Build-Depends, build the binary package.
+      - name: Binary package from the source package
+        run: |
+          mkdir -p "$RUNNER_TEMP/b"
+          cd "$RUNNER_TEMP/b"
+          dpkg-source -x "$GITHUB_WORKSPACE"/dist/ppa/*.dsc src
+          cd src
+          dpkg-checkbuilddeps
+          dpkg-buildpackage -b -us -uc
+          ls -l "$RUNNER_TEMP/b"
+
+      - name: lintian (binary)
+        run: lintian --info --display-info --fail-on error "$RUNNER_TEMP"/b/ibus-viskey_*_all.deb
+
+      - name: Install with this release's apt
+        run: |
+          apt-get install -y "$RUNNER_TEMP"/b/ibus-viskey_*_all.deb
+          dpkg -s ibus-viskey | sed -n 's/^\(Version\|Depends\): /\1: /p'
+
+      - name: Installed package works
+        working-directory: /tmp
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+        run: |
+          test -x /usr/libexec/ibus-engine-viskey
+          test -x /usr/bin/viskey-settings
+          grep -q '<exec>/usr/libexec/ibus-engine-viskey --ibus</exec>' /usr/share/ibus/component/viskey.xml
+          want="$(bash "$GITHUB_WORKSPACE/scripts/viskey_version.sh")"
+          grep -qx "VERSION = \"$want\"" /usr/share/viskey/ibus/viskey_version.py
+          grep -q "<version>$want</version>" /usr/share/ibus/component/viskey.xml
+          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import ibus_viskey; assert ibus_viskey.IBus is not None; print('ibus_viskey OK')"
+          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import viskey_settings as s; assert s.HAVE_GTK, 'GTK4/libadwaita typelibs not available'; print('viskey_settings OK', s.VERSION)"
+
+      - name: Same files as the release .deb
+        run: |
+          bash scripts/build_linux_deb.sh
+          dpkg-deb -x ibus-viskey_*_all.deb "$RUNNER_TEMP/release"
+          dpkg-deb -x "$RUNNER_TEMP"/b/ibus-viskey_*_all.deb "$RUNNER_TEMP/ppa"
+          python3 tests/test_linux_packaging.py compare "$RUNNER_TEMP/release" "$RUNNER_TEMP/ppa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppa-source-${{ matrix.series }}
+          path: dist/ppa/
+          if-no-files-found: error
+
+  aur:
+    name: AUR PKGBUILD (Arch Linux)
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      # Runtime depends too: makepkg runs check() and the installed package is imported below.
+      - name: Build tools and depends
+        run: pacman -Syu --noconfirm --needed git ibus libadwaita python python-gobject namcap
+
+      - uses: actions/checkout@v4
+
+      - name: Build user (makepkg refuses root)
+        run: useradd -m builder
+
+      - name: .SRCINFO matches the PKGBUILD
+        run: |
+          cp -r packaging/aur /tmp/aur-srcinfo
+          chown -R builder /tmp/aur-srcinfo
+          cd /tmp/aur-srcinfo
+          su builder -c 'makepkg --printsrcinfo' > /tmp/SRCINFO
+          diff -u .SRCINFO /tmp/SRCINFO
+
+      # As an AUR user gets it: the release tarball from GitHub, checked against sha256sums.
+      - name: makepkg (published release)
+        run: |
+          cp -r packaging/aur /tmp/aur-release
+          chown -R builder /tmp/aur-release
+          cd /tmp/aur-release
+          su builder -c 'makepkg --cleanbuild --noconfirm'
+          namcap PKGBUILD ./*.pkg.tar.zst || true
+
+      # The same PKGBUILD on this checkout: a change in the tree that breaks it shows up before release.
+      - name: makepkg (this checkout)
+        run: |
+          d=/tmp/aur-head
+          cp -r packaging/aur "$d"
+          tag="$(sed -n 's/^_tag=//p' "$d/PKGBUILD")"
+          pkgver="$(sed -n 's/^pkgver=//p' "$d/PKGBUILD")"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git archive --prefix="VisKey-${tag#v}/" -o "$d/ibus-viskey-$pkgver.tar.gz" HEAD
+          chown -R builder "$d"
+          cd "$d"
+          su builder -c 'makepkg --cleanbuild --noconfirm --skipchecksums'
+
+      - name: Same files as the Debian/Ubuntu package
+        run: |
+          tag="$(sed -n 's/^_tag=//p' packaging/aur/PKGBUILD)"
+          VISKEY_VERSION="${tag#v}" bash scripts/linux_install_tree.sh /tmp/deb-tree
+          mkdir /tmp/arch-tree
+          bsdtar -xf /tmp/aur-head/ibus-viskey-*.pkg.tar.zst -C /tmp/arch-tree
+          python tests/test_linux_packaging.py compare /tmp/deb-tree /tmp/arch-tree
+          test -f /tmp/arch-tree/usr/share/licenses/ibus-viskey/LICENSE
+
+      - name: Install and import
+        working-directory: /tmp
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+        run: |
+          pacman -U --noconfirm /tmp/aur-release/ibus-viskey-*.pkg.tar.zst
+          pacman -Qi ibus-viskey | sed -n '/^Version/p;/^Depends/p'
+          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import ibus_viskey; assert ibus_viskey.IBus is not None; print('ibus_viskey OK')"
+          /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import viskey_settings as s; assert s.HAVE_GTK, 'GTK4/libadwaita typelibs not available'; print('viskey_settings OK', s.VERSION)"

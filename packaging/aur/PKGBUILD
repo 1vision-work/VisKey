@@ -1,0 +1,68 @@
+# Maintainer: Ngô Tiến Đạt (1VISION) <12200750+datntpro@users.noreply.github.com>
+# Source of truth: https://github.com/1vision-work/VisKey/tree/master/packaging/aur
+# (update with packaging/aur/update.sh <tag>; CI builds it, see .github/workflows/packaging.yml).
+# Installs the same files as the Debian/Ubuntu package (scripts/linux_install_tree.sh); CI compares them.
+
+pkgname=ibus-viskey
+_tag=v1.1.0-beta.7
+# The tag without "-": pacman orders 1.1.0beta.7 < 1.1.0beta.10 < 1.1.0rc.1 < 1.1.0.
+pkgver=1.1.0beta.7
+pkgrel=1
+pkgdesc='Vietnamese input method (Telex and VNI) for IBus'
+arch=('any')
+url='https://github.com/1vision-work/VisKey'
+license=('BSD-3-Clause')
+depends=('ibus' 'libadwaita' 'python' 'python-gobject')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
+sha256sums=('fee0f857de95a73d0efb80172ec5ff4b49939c7f9c4be48aefc86a93450dd7e3')
+
+check() {
+  cd "VisKey-${_tag#v}"
+  python tests/test_python_engine.py
+  python tests/test_typing_regression.py
+}
+
+package() {
+  cd "VisKey-${_tag#v}"
+  local ver="${_tag#v}" share="$pkgdir/usr/share/viskey" png size
+
+  install -Dm644 core/viskey_engine.py -t "$share/core"
+  install -Dm755 linux/ibus/ibus_viskey.py linux/ibus/viskey_settings.py -t "$share/ibus"
+  install -Dm644 linux/ibus/viskey_settings_tk.py linux/ibus/viskey_settings_model.py \
+    linux/ibus/viskey_version.py -t "$share/ibus"
+  install -Dm644 linux/ibus/viskey.xml -t "$pkgdir/usr/share/ibus/component"
+  sed -i "s/^VERSION = \".*\"/VERSION = \"$ver\"/" "$share/ibus/viskey_version.py"
+  sed -i "s|<version>.*</version>|<version>$ver</version>|" "$pkgdir/usr/share/ibus/component/viskey.xml"
+
+  install -Dm644 design/icons/appicon-1024.svg -t "$share/icons"
+  install -Dm644 design/icons/appicon-1024.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.viskey.Settings.svg"
+  install -Dm644 linux/ibus/icons/hicolor/scalable/actions/viskey-*-symbolic.svg -t "$share/icons/hicolor/scalable/actions"
+  for png in linux/ibus/icons/hicolor/*x*/apps/org.viskey.Settings.png; do
+    size="${png#linux/ibus/icons/hicolor/}"
+    size="${size%%/*}"
+    install -Dm644 "$png" "$pkgdir/usr/share/icons/hicolor/$size/apps/org.viskey.Settings.png"
+  done
+
+  install -dm755 "$pkgdir/usr/libexec" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/bin/python3 /usr/share/viskey/ibus/ibus_viskey.py "$@"' \
+    > "$pkgdir/usr/libexec/ibus-engine-viskey"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/bin/python3 /usr/share/viskey/ibus/viskey_settings.py "$@"' \
+    > "$pkgdir/usr/bin/viskey-settings"
+  chmod 755 "$pkgdir/usr/libexec/ibus-engine-viskey" "$pkgdir/usr/bin/viskey-settings"
+  cat > "$pkgdir/usr/share/applications/viskey-settings.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=VisKey
+GenericName=Bộ gõ tiếng Việt
+Comment=Cài đặt bộ gõ tiếng Việt VisKey: kiểu gõ Telex/VNI, gõ tắt, chẩn đoán IBus
+Exec=/usr/bin/viskey-settings
+Icon=org.viskey.Settings
+Terminal=false
+Type=Application
+Categories=Settings;Utility;
+Keywords=Vietnamese;Telex;VNI;IBus;tiếng Việt;bộ gõ;
+StartupWMClass=org.viskey.Settings
+DESKTOP
+  chmod 644 "$pkgdir/usr/share/applications/viskey-settings.desktop"
+
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

@@ -21,6 +21,12 @@
 
 **VisKey** is a free, open-source (BSD-3-Clause) Vietnamese input method (Telex and VNI) for **Windows** 10/11, **macOS** 11+ and **Linux** (IBus), published by 1VISION. Builds are available on [GitHub Releases](https://github.com/1vision-work/VisKey/releases).
 
+* **Install on macOS with Homebrew** (own tap [`1vision-work/homebrew-tap`](https://github.com/1vision-work/homebrew-tap), the `.dmg` of the newest release):
+  ```bash
+  brew install --cask 1vision-work/tap/viskey@beta
+  ```
+  Use the full name: Homebrew 7 loads casks from a third-party tap only once it is trusted, and this command does that. Then allow VisKey under *System Settings → Privacy & Security → Accessibility*. VisKey updates itself (Sparkle), so `brew upgrade` leaves it alone; `brew uninstall --cask --zap viskey@beta` also removes its settings. A `viskey` cask for stable releases follows with 1.1.0. Packaging details (Homebrew, Launchpad PPA, AUR): [docs/PACKAGING.md](docs/PACKAGING.md).
+
 * **Privacy:** keystrokes, typed text and settings stay on your computer. There is no telemetry or analytics. The only network request is an anonymous update check against the public GitHub releases API, which runs when you click *Check for updates* or automatically at most once a day. The automatic check can be switched off, and VisKey never downloads or installs anything by itself. Details: [PRIVACY.md](PRIVACY.md).
 * **Code signing:** an application to the SignPath Foundation is planned. Current releases are **not** code-signed. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 * **Licence:** BSD 3-Clause ([LICENSE](LICENSE)), Copyright (c) 2026, Ngô Tiến Đạt (1VISION). Anyone may use, modify and redistribute VisKey, including commercially, as long as the copyright notice and licence are kept (in the documentation of binary packages too). Releases up to and including `v1.1.0-beta.5` were published under the MIT License. "VisKey" and its logo are trademarks: forks must use a different name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
@@ -121,6 +127,7 @@ VisKey/
 │   ├── release.yml                    # Nhóm thay đổi trong ghi chú phát hành tự sinh
 │   └── workflows/
 │       ├── ci.yml                     # Linux (.deb) + macOS (.app/.dmg), tạo pre-release khi push tag v*
+│       ├── packaging.yml              # Build gói PPA (Ubuntu 22.04/24.04/26.04) và PKGBUILD (Arch) để không bị lỗi thời
 │       └── windows.yml                # VisKey.exe x64/ARM64, zip portable, bộ cài Inno Setup
 ├── core/
 │   ├── viskey_engine.hpp              # Bộ lõi C++17 header-only
@@ -150,10 +157,15 @@ VisKey/
 │   └── VisKey_Windows_Portable.pyw    # Bản Python (ctypes + Tkinter) rút gọn, không cần biên dịch
 ├── design/                            # tokens.json (màu, bố cục) và biểu tượng SVG
 ├── docs/UI_V2.md                      # Đặc tả giao diện chung cho 3 nền tảng
+├── docs/PACKAGING.md                  # Homebrew, Launchpad PPA, AUR: cách đóng gói và các bước của chủ dự án
+├── debian/                            # Gói nguồn Debian cho Launchpad PPA (debuild -S)
+├── packaging/aur/                     # PKGBUILD + .SRCINFO của gói AUR ibus-viskey, update.sh
 ├── scripts/
 │   ├── build_macos_installer.sh       # Build VisKey.app (Universal nếu được) + VisKey-<phiên bản>-macOS.dmg
 │   ├── release_macos_signed.sh        # Ký Developer ID + notarize + staple bản phát hành macOS (chạy trên máy người ký)
 │   ├── build_linux_deb.sh             # Đóng gói ibus-viskey_<phiên bản>_all.deb
+│   ├── linux_install_tree.sh          # Danh sách file cài đặt Linux, dùng chung cho .deb và gói PPA
+│   ├── build_debian_source.sh         # Gói nguồn PPA cho từng bản Ubuntu (debuild -S)
 │   └── install_linux.sh               # Cài đặt trên Debian/Ubuntu (qua .deb) hoặc chép file trực tiếp
 └── tests/
     ├── test_cpp_engine.cpp            # 109 bài test bộ lõi C++
@@ -180,6 +192,13 @@ Khi push tag `v*`, CI tạo một **pre-release** trên trang [Releases](https:/
 | Windows ARM64 (thử nghiệm) | `VisKey-<phiên bản>-Windows-arm64-portable.zip` |
 
 ### 5.1. macOS
+**Cài bằng Homebrew** (tap riêng [`1vision-work/homebrew-tap`](https://github.com/1vision-work/homebrew-tap), lấy đúng file `.dmg` của bản phát hành mới nhất):
+```bash
+brew install --cask 1vision-work/tap/viskey@beta
+```
+Cần ghi đủ tên `1vision-work/tap/...`: Homebrew 7 chỉ nạp cask từ tap ngoài khi tap đó được tin cậy, và lệnh trên tự làm việc này. Sau khi cài, cấp quyền Accessibility như bước 3 bên dưới. VisKey tự cập nhật (Sparkle), nên `brew upgrade` không đụng tới nó; gỡ hẳn kèm cài đặt: `brew uninstall --cask --zap viskey@beta`. Khi có bản ổn định (1.1.0) sẽ có thêm cask `viskey`. Chi tiết: [`docs/PACKAGING.md`](docs/PACKAGING.md).
+
+**Hoặc cài thủ công:**
 1. Mở `VisKey-<phiên bản>-macOS.dmg` rồi kéo **VisKey.app** vào **Applications**.
 2. Ứng dụng chỉ được ký ad-hoc. Lần đầu, bấm chuột phải vào VisKey.app → **Open**, hoặc chạy:
    ```bash

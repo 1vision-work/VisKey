@@ -1,0 +1,7 @@
+ibus-viskey (1.1.0~beta.7-1) UNRELEASED; urgency=medium
+
+  * Source package for the Launchpad PPA. scripts/build_debian_source.sh
+    replaces this entry with one per Ubuntu release when it builds the
+    upload, so this file only has to be a valid changelog.
+
+ -- Ngô Tiến Đạt (1VISION) <12200750+datntpro@users.noreply.github.com>  Fri, 11 Dec 2026 00:00:00 +0000
