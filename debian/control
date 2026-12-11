@@ -11,7 +11,7 @@ Homepage: https://github.com/1vision-work/VisKey
 Vcs-Browser: https://github.com/1vision-work/VisKey
 Vcs-Git: https://github.com/1vision-work/VisKey.git
 
-# Same Depends as the release .deb (scripts/build_linux_deb.sh; tests/test_linux_packaging.sh checks
+# Same Depends as the release .deb (scripts/build_linux_deb.sh; tests/test_linux_packaging.py checks
 # they match). apt takes the first alternative, so Ubuntu 22.04+ gets the GTK4/libadwaita settings
 # window (gir1.2-adw-1 pulls gir1.2-gtk-4.0); python3-tk is the fallback.
 Package: ibus-viskey

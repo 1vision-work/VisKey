@@ -6,7 +6,8 @@
 #   scripts/build_debian_source.sh [-k KEYID] [-n N] [-o OUTDIR] [series...]
 #
 #   series   Ubuntu codenames; default: jammy noble resolute (22.04, 24.04, 26.04)
-#   -k KEYID sign the .dsc/.changes with this GPG key (the one registered on Launchpad);
+#   -k KEYID sign the .dsc/.changes with this GPG key (registered on Launchpad; a signing
+#            subkey forced with "!", e.g. -k '0123456789ABCDEF!', is what docs/PACKAGING.md uses);
 #            without -k the uploads are unsigned (-us -uc): fine for CI, rejected by Launchpad
 #   -n N     upload number for this upstream version (default 1); raise it to upload the same
 #            VisKey version again (packaging fix), e.g. 1.1.0~beta.7-1~ubuntu24.04~ppa2
@@ -31,7 +32,7 @@ while getopts "k:n:o:" opt; do
         k) KEY="$OPTARG" ;;
         n) N="$OPTARG" ;;
         o) OUT="$OPTARG" ;;
-        *) sed -n '5,14p' "$0" >&2; exit 2 ;;
+        *) sed -n '5,15p' "$0" >&2; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))

@@ -8,11 +8,13 @@
 # Used by scripts/build_linux_deb.sh (binary .deb) and debian/rules (Launchpad PPA source package),
 # so both ship the same files. --no-doc leaves out /usr/share/doc/ibus-viskey (debhelper installs
 # debian/copyright there itself). The Arch PKGBUILD (packaging/aur) installs the same list from a
-# release tarball; CI compares the two (tests/test_linux_packaging.sh).
+# release tarball; CI compares the two (tests/test_linux_packaging.py).
 # The version stamped into the installed files comes from scripts/viskey_version.sh
 # ($VISKEY_VERSION, else the git tag, else linux/ibus/viskey_version.py).
 # Portable (GNU and BSD install/sed), so it also runs on macOS.
 set -euo pipefail
+# Modes must not follow the caller's umask (e.g. 027 would make /usr/share/viskey 0750).
+umask 022
 
 DESTDIR="${1:?usage: $0 <DESTDIR> [--no-doc]}"
 WITH_DOC=1

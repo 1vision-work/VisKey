@@ -2,17 +2,20 @@
 # Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 # Linux distribution packaging, built so it does not rot. Nothing is uploaded anywhere: the owner
 # signs and uploads the PPA and AUR packages by hand (docs/PACKAGING.md).
-#   ppa: debuild -S per Ubuntu release (scripts/build_debian_source.sh), then the binary package is
-#        built from that source package the way Launchpad does, installed with that release's apt,
-#        and compared with the release .deb (same files, modes and bytes).
+#   ppa:        debuild -S per Ubuntu release (scripts/build_debian_source.sh) and lintian.
+#   ppa-binary: the binary package built from that source package the way Launchpad does (fresh
+#               container, Build-Depends from the .dsc), lintian, installed with that release's apt,
+#               and compared with the release .deb (same files, modes and bytes).
 #   aur: packaging/aur/PKGBUILD as published (release tarball, checksum) and against this checkout;
 #        .SRCINFO must match makepkg; the package must hold the same files as the Debian one.
 # Weekly as well, so a change in an Ubuntu or Arch image shows up without a push.
 name: Packaging
 
+# Pushes to master and v* tags, and pull requests (so a PR branch does not run it twice).
 on:
   push:
-    branches: ["**"]
+    branches: [master]
+    tags: ["v*"]
   pull_request:
   schedule:
     - cron: "23 4 * * 1"
@@ -65,16 +68,52 @@ jobs:
       - name: lintian (source)
         run: lintian --info --display-info --fail-on error dist/ppa/*.dsc
 
-      # Launchpad: unpack the .dsc, install Build-Depends, build the binary package.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppa-source-${{ matrix.series }}
+          path: dist/ppa/
+          if-no-files-found: error
+
+  # Like a Launchpad builder: a fresh container with only build-essential and dpkg-dev, the
+  # Build-Depends installed from the .dsc itself, then dpkg-buildpackage. A Build-Depends missing
+  # from debian/control fails here. The checks after the build install what they need.
+  ppa-binary:
+    name: PPA binary (${{ matrix.series }}, Ubuntu ${{ matrix.release }})
+    needs: ppa
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.release }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { series: jammy, release: "22.04" }
+          - { series: noble, release: "24.04" }
+          - { series: resolute, release: "26.04" }
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ppa-source-${{ matrix.series }}
+          path: ${{ runner.temp }}/src-pkg
+
       - name: Binary package from the source package
         run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential dpkg-dev
           mkdir -p "$RUNNER_TEMP/b"
           cd "$RUNNER_TEMP/b"
-          dpkg-source -x "$GITHUB_WORKSPACE"/dist/ppa/*.dsc src
+          dpkg-source -x "$RUNNER_TEMP"/src-pkg/*.dsc src
+          apt-get build-dep -y --no-install-recommends ./src
           cd src
-          dpkg-checkbuilddeps
           dpkg-buildpackage -b -us -uc
           ls -l "$RUNNER_TEMP/b"
+
+      # Only now: the checks need a checkout and tools the build must not have had.
+      - name: Check tools
+        run: apt-get install -y --no-install-recommends ca-certificates git lintian python3
+
+      - uses: actions/checkout@v4
 
       - name: lintian (binary)
         run: lintian --info --display-info --fail-on error "$RUNNER_TEMP"/b/ibus-viskey_*_all.deb
@@ -98,18 +137,18 @@ jobs:
           /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import ibus_viskey; assert ibus_viskey.IBus is not None; print('ibus_viskey OK')"
           /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/share/viskey/ibus'); import viskey_settings as s; assert s.HAVE_GTK, 'GTK4/libadwaita typelibs not available'; print('viskey_settings OK', s.VERSION)"
 
-      - name: Same files as the release .deb
+      # The release .deb is built with a restrictive umask on purpose: its modes must not depend
+      # on it. Then it replaces the PPA package and is removed again (its postinst/postrm run).
+      - name: Same files as the release .deb (built with umask 077)
         run: |
-          bash scripts/build_linux_deb.sh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          (umask 077 && bash scripts/build_linux_deb.sh)
           dpkg-deb -x ibus-viskey_*_all.deb "$RUNNER_TEMP/release"
           dpkg-deb -x "$RUNNER_TEMP"/b/ibus-viskey_*_all.deb "$RUNNER_TEMP/ppa"
           python3 tests/test_linux_packaging.py compare "$RUNNER_TEMP/release" "$RUNNER_TEMP/ppa"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ppa-source-${{ matrix.series }}
-          path: dist/ppa/
-          if-no-files-found: error
+          dpkg -r ibus-viskey
+          dpkg -i ibus-viskey_*_all.deb
+          dpkg -r ibus-viskey
 
   aur:
     name: AUR PKGBUILD (Arch Linux)
@@ -140,7 +179,9 @@ jobs:
           chown -R builder /tmp/aur-release
           cd /tmp/aur-release
           su builder -c 'makepkg --cleanbuild --noconfirm'
-          namcap PKGBUILD ./*.pkg.tar.zst || true
+          # namcap warnings are advisory (e.g. /usr/libexec, implied gtk4/glib2); errors fail the job.
+          namcap PKGBUILD ./*.pkg.tar.zst | tee /tmp/namcap.txt
+          if grep -E ' E: ' /tmp/namcap.txt; then exit 1; fi
 
       # The same PKGBUILD on this checkout: a change in the tree that breaks it shows up before release.
       - name: makepkg (this checkout)

@@ -64,20 +64,29 @@ ibus restart
    Launchpad user name at <https://launchpad.net/~> (`datntpro` and `1vision` are free as of
    2026-12-11). The PPA address will be `ppa:<user>/viskey`. Under *Change details*, hide the email
    addresses if they should not be public.
-2. **GPG key** (on the Mac; `brew install gnupg` if `gpg` is missing):
+2. **GPG key** (on the Mac; `brew install gnupg` if `gpg` is missing). A key sent to a keyserver is
+   public for good, user IDs included, and cannot be deleted. So the user ID carries **no private
+   email address**: use the GitHub noreply address that the packages already name as Maintainer.
    ```bash
-   gpg --full-generate-key          # RSA and RSA, 4096 bits, expiry e.g. 2y
-                                    # name "Ngô Tiến Đạt (1VISION)", an email address you receive
-                                    # and that is on the Launchpad account (Launchpad sends the
-                                    # confirmation there; it is not written into this repository)
-   gpg --list-secret-keys --keyid-format long   # KEYID = the 16 hex digits after rsa4096/
-   gpg --keyserver keyserver.ubuntu.com --send-keys KEYID
-   gpg --fingerprint KEYID
+   gpg --quick-generate-key "Ngô Tiến Đạt (1VISION) <12200750+datntpro@users.noreply.github.com>" rsa4096 cert 2y
+   gpg --list-keys --keyid-format long 12200750+datntpro   # FPR = the 40-hex fingerprint
+   # A separate signing subkey: only this one ever leaves the Mac (section 2.2).
+   gpg --quick-add-key FPR rsa4096 sign 2y
+   gpg --list-keys --keyid-format long --with-subkey-fingerprints FPR
+                                    # SUBKEY = the id on the "sub rsa4096 ... [S]" line
+   gpg --keyserver keyserver.ubuntu.com --send-keys FPR
+   gpg --output viskey-revoke.asc --gen-revoke FPR         # keep offline, with a backup of the key
    ```
-   Keep a backup of the key and a revocation certificate (`gpg --gen-revoke KEYID`) offline.
 3. **Register the key on Launchpad:** <https://launchpad.net/~/+editpgpkeys>: paste the fingerprint
-   (a few minutes after the upload to keyserver.ubuntu.com). Launchpad emails an encrypted message;
-   save it to a file, run `gpg -d message.txt` and open the link inside.
+   (a few minutes after the upload to keyserver.ubuntu.com). Launchpad sends an encrypted message to
+   the account's own (preferred) email address, which stays private if *Hide my email addresses* is
+   on; save it to a file, run `gpg -d message.txt` and open the link inside. Trade-off, plainly: the
+   noreply address cannot receive mail, so it can never be *verified* on Launchpad, and Launchpad
+   lists it as an address that is not on the account. That does not matter for uploads: Launchpad
+   accepts an upload when the signing key belongs to a PPA uploader, whatever the user IDs and the
+   `Changed-By` address say, and it sends "Accepted"/"Rejected" mail to the signer's account address.
+   If Launchpad ever refuses the key for its user ID, add a second user ID without an email
+   (`gpg --quick-add-uid FPR "Ngô Tiến Đạt (1VISION)"`, send the key again) rather than a real address.
 4. If Launchpad asks for it, sign the Ubuntu Code of Conduct (<https://launchpad.net/codeofconduct>).
 5. **Create the PPA:** <https://launchpad.net/~/+activate-ppa>, URL `viskey`, display name `VisKey`,
    description e.g. "VisKey, Vietnamese input method (Telex and VNI) for IBus".
@@ -92,8 +101,9 @@ build runs in an Ubuntu container (any Ubuntu machine works the same way without
 
 ```bash
 cd VisKey && git fetch --tags && git checkout v1.1.0-beta.8      # the release tag
-gpg --export-secret-keys --armor KEYID > ~/viskey-ppa-key.asc
-docker run --rm -it -v "$PWD:/src" -v ~/viskey-ppa-key.asc:/key.asc:ro -w /src ubuntu:24.04 bash
+# Only the signing subkey, still protected by its passphrase; the primary key stays on the Mac.
+gpg --export-secret-subkeys --armor 'SUBKEY!' > ~/viskey-ppa-subkey.asc
+docker run --rm -it -v "$PWD:/src" -v ~/viskey-ppa-subkey.asc:/key.asc:ro -w /src ubuntu:24.04 bash
 ```
 
 Inside the container:
@@ -103,7 +113,7 @@ apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git devscripts debhelper dpkg-dev python3 gnupg dput
 git config --global --add safe.directory /src
 gpg --import /key.asc && export GPG_TTY=$(tty)
-bash scripts/build_debian_source.sh -k KEYID                       # jammy noble resolute -> dist/ppa/
+bash scripts/build_debian_source.sh -k 'SUBKEY!'                   # jammy noble resolute -> dist/ppa/
 ls dist/ppa/*_source.changes
 dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu22.04~ppa1_source.changes
 dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu24.04~ppa1_source.changes
@@ -111,13 +121,18 @@ dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu26.04
 exit
 ```
 
-Then on the Mac: `rm -P ~/viskey-ppa-key.asc`. Launchpad emails "Accepted" per upload and builds
-within minutes to an hour (<https://launchpad.net/~/+archive/ubuntu/viskey/+packages>).
+The container and its keyring are gone after `exit` (`--rm`). Then on the Mac:
+`rm ~/viskey-ppa-subkey.asc`. On APFS (SSD) `rm -P` does not really overwrite anything, so treat the
+export as possibly recoverable: that is why it is only the signing subkey and still
+passphrase-protected. If the Mac is ever lost, revoke that subkey (`gpg --edit-key FPR`, `key 1`,
+`revkey`, `save`, send the key again) and add a new one; the primary key and the Launchpad
+registration stay. Launchpad emails "Accepted" per upload and builds within minutes to an hour
+(<https://launchpad.net/~/+archive/ubuntu/viskey/+packages>).
 
 * Keep `dist/ppa/`: an upload of the same version for another series must reuse the same orig
   tarball; the script refuses to overwrite one that differs.
 * Same VisKey version again (packaging fix only): `-n 2` gives `...~ubuntu24.04~ppa2`.
-* One series only: `bash scripts/build_debian_source.sh -k KEYID noble`.
+* One series only: `bash scripts/build_debian_source.sh -k 'SUBKEY!' noble`.
 * A new Ubuntu release: add its codename and number to `release_of` in the script and to the
   `ppa` matrix in `.github/workflows/packaging.yml`.
 

@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
 set -e
+# Package modes must not depend on the caller's umask (install_linux.sh runs this on users'
+# machines): dpkg-deb rejects a DEBIAN directory that is not 0755..0775, and a 0750
+# /usr/share/viskey would be unreadable for users.
+umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -20,6 +24,7 @@ rm -rf "$DEB_STAGE"
 mkdir -p "$DEB_STAGE/DEBIAN"
 # Package contents: the same tree debian/rules (Launchpad PPA) installs.
 bash "$SCRIPT_DIR/linux_install_tree.sh" "$DEB_STAGE"
+chmod 0755 "$DEB_STAGE/DEBIAN"
 
 # Settings UI: "gir1.2-adw-1 | python3-tk". apt satisfies an alternative with its first entry,
 # so every distro that ships libadwaita (Ubuntu 22.04+, Debian 12+; gir1.2-adw-1 itself pulls
@@ -52,7 +57,18 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 exit 0
 EOF
-chmod 0755 "$DEB_STAGE/DEBIAN/postinst"
+cat > "$DEB_STAGE/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+# Drop VisKey from the IBus registry cache (same as debian/postrm).
+if [ "$1" = remove ] && command -v ibus >/dev/null 2>&1; then
+    ibus write-cache --system 2>/dev/null || true
+fi
+exit 0
+EOF
+chmod 0755 "$DEB_STAGE/DEBIAN/postinst" "$DEB_STAGE/DEBIAN/postrm"
+# Every directory in the package 0755, whatever install(1) and mkdir did.
+find "$DEB_STAGE" -type d -exec chmod 0755 {} +
 
 dpkg-deb --build --root-owner-group "$DEB_STAGE" "/tmp/${PKG_NAME}_${PKG_VER}_all.deb"
 cp "/tmp/${PKG_NAME}_${PKG_VER}_all.deb" "$OUT_DEB"
