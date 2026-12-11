@@ -14,8 +14,8 @@ PKG_NAME="ibus-viskey"
 # (scripts/build_debian_source.sh); both install the tree from scripts/linux_install_tree.sh.
 # Version from the git tag (v1.1.0-beta.5 -> 1.1.0-beta.5), else the default in
 # linux/ibus/viskey_version.py; see scripts/viskey_version.sh. The package uses the Debian form
-# (1.1.0~beta.5, so the pre-release sorts before 1.1.0); the app shows the original string.
-APP_VER="$(bash "$SCRIPT_DIR/viskey_version.sh")"
+# (1.1.0~beta.5, so the pre-release sorts before 1.1.0); the app shows the original string
+# (stamped by linux_install_tree.sh).
 PKG_VER="$(bash "$SCRIPT_DIR/viskey_version.sh" --deb)"
 DEB_STAGE="/tmp/${PKG_NAME}_${PKG_VER}_all"
 OUT_DEB="$ROOT_DIR/${PKG_NAME}_${PKG_VER}_all.deb"
