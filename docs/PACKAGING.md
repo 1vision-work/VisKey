@@ -86,7 +86,7 @@ ibus restart
 
 `scripts/build_debian_source.sh` builds one signed source upload per Ubuntu release (`debuild -S
 -sa`) from one shared `ibus-viskey_<version>.orig.tar.gz` (`git archive` of the tag, byte-identical on
-every run). Package versions: `1.1.0~beta.8-1~ubuntu22.04.1`, `...~ubuntu24.04.1`, `...~ubuntu26.04.1`
+every run). Package versions: `1.1.0~beta.8-1~ubuntu22.04~ppa1`, `...~ubuntu24.04~ppa1`, `...~ubuntu26.04~ppa1`
 (they sort before the final `1.1.0` and older Ubuntu before newer). The Mac has no `debuild`, so the
 build runs in an Ubuntu container (any Ubuntu machine works the same way without Docker):
 
@@ -105,9 +105,9 @@ git config --global --add safe.directory /src
 gpg --import /key.asc && export GPG_TTY=$(tty)
 bash scripts/build_debian_source.sh -k KEYID                       # jammy noble resolute -> dist/ppa/
 ls dist/ppa/*_source.changes
-dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu22.04.1_source.changes
-dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu24.04.1_source.changes
-dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu26.04.1_source.changes
+dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu22.04~ppa1_source.changes
+dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu24.04~ppa1_source.changes
+dput ppa:<launchpad-user>/viskey dist/ppa/ibus-viskey_1.1.0~beta.8-1~ubuntu26.04~ppa1_source.changes
 exit
 ```
 
@@ -116,7 +116,7 @@ within minutes to an hour (<https://launchpad.net/~/+archive/ubuntu/viskey/+pack
 
 * Keep `dist/ppa/`: an upload of the same version for another series must reuse the same orig
   tarball; the script refuses to overwrite one that differs.
-* Same VisKey version again (packaging fix only): `-n 2` gives `...~ubuntu24.04.2`.
+* Same VisKey version again (packaging fix only): `-n 2` gives `...~ubuntu24.04~ppa2`.
 * One series only: `bash scripts/build_debian_source.sh -k KEYID noble`.
 * A new Ubuntu release: add its codename and number to `release_of` in the script and to the
   `ppa` matrix in `.github/workflows/packaging.yml`.

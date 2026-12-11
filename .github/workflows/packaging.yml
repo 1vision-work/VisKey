@@ -39,7 +39,7 @@ jobs:
       - name: Build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git devscripts debhelper dpkg-dev lintian python3
+          apt-get install -y --no-install-recommends ca-certificates git build-essential devscripts debhelper dpkg-dev lintian python3
 
       - uses: actions/checkout@v4
 

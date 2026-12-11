@@ -9,7 +9,7 @@
 #   -k KEYID sign the .dsc/.changes with this GPG key (the one registered on Launchpad);
 #            without -k the uploads are unsigned (-us -uc): fine for CI, rejected by Launchpad
 #   -n N     upload number for this upstream version (default 1); raise it to upload the same
-#            VisKey version again (packaging fix), e.g. 1.1.0~beta.7-1~ubuntu24.04.2
+#            VisKey version again (packaging fix), e.g. 1.1.0~beta.7-1~ubuntu24.04~ppa2
 #   -o DIR   output directory (default dist/ppa)
 #
 # Version: scripts/viskey_version.sh (VISKEY_VERSION, else the v* tag at HEAD, else the default in
@@ -17,7 +17,7 @@
 # `git archive` of that tag (HEAD when the tag does not exist, e.g. in CI) without debian/, so it is
 # byte-identical for every series and on every run: Launchpad requires one orig per version.
 # debian/ comes from the working tree. Package version per series:
-#   <upstream>-1~ubuntu<release>.<N>    e.g. 1.1.0~beta.7-1~ubuntu22.04.1
+#   <upstream>-1~ubuntu<release>~ppa<N>    e.g. 1.1.0~beta.7-1~ubuntu22.04~ppa1
 # which sorts jammy < noble < resolute, so a distribution upgrade keeps or upgrades the package.
 # Needs: git, devscripts (debuild), debhelper, dpkg-dev, python3; and gnupg with -k.
 set -euo pipefail
@@ -73,7 +73,7 @@ fi
 
 for series in "${SERIES[@]}"; do
     release="$(release_of "$series")"
-    version="${UPSTREAM}-1~ubuntu${release}.${N}"
+    version="${UPSTREAM}-1~ubuntu${release}~ppa${N}"
     work="$OUT/work-$series"
     rm -rf "$work"
     mkdir -p "$work"
