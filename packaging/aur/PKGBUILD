@@ -1,4 +1,5 @@
 # Maintainer: Ngô Tiến Đạt (1VISION) <12200750+datntpro@users.noreply.github.com>
+# SPDX-License-Identifier: BSD-3-Clause
 # Source of truth: https://github.com/1vision-work/VisKey/tree/master/packaging/aur
 # (update with packaging/aur/update.sh <tag>; CI builds it, see .github/workflows/packaging.yml).
 # Installs the same files as the Debian/Ubuntu package (scripts/linux_install_tree.sh); CI compares them.
