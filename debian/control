@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Ngô Tiến Đạt (1VISION)
+Source: ibus-viskey
+Section: utils
+Priority: optional
+Maintainer: Ngô Tiến Đạt (1VISION) <12200750+datntpro@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3
+Standards-Version: 4.6.0
+Rules-Requires-Root: no
+Homepage: https://github.com/1vision-work/VisKey
+Vcs-Browser: https://github.com/1vision-work/VisKey
+Vcs-Git: https://github.com/1vision-work/VisKey.git
+
+# Same Depends as the release .deb (scripts/build_linux_deb.sh; tests/test_linux_packaging.py checks
+# they match). apt takes the first alternative, so Ubuntu 22.04+ gets the GTK4/libadwaita settings
+# window (gir1.2-adw-1 pulls gir1.2-gtk-4.0); python3-tk is the fallback.
+Package: ibus-viskey
+Architecture: all
+Depends: ${misc:Depends}, python3, ibus, python3-gi, gir1.2-ibus-1.0, gir1.2-adw-1 | python3-tk
+Description: Vietnamese input method (Telex and VNI) for IBus
+ VisKey is a Vietnamese input method engine for IBus with Telex and VNI
+ typing:
+  - typing without the preedit underline, also on Wayland;
+  - automatic restore of English words typed in Vietnamese mode
+    (window, software, book...);
+  - free tone placement that moves the tone mark as the syllable changes,
+    in the old (hòa) or new (hoà) style;
+  - a settings window (viskey-settings, GTK4/libadwaita) for shortcuts,
+    macros and Quick Telex.

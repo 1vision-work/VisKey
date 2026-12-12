@@ -29,6 +29,9 @@ Khi giải nén `VisKey-macOS-Linux.zip`, bạn sẽ có đầy đủ các thàn
 | `scripts/release_create.sh` | Tạo release GitHub của một tag nếu chưa có (tiêu đề, ghi chú, cờ pre-release như `publish.sh`), dùng trong job release của `ci.yml` và `windows.yml`; release đã có thì giữ nguyên (mục 3.6). |
 | `scripts/fetch_sparkle.sh` | Tải Sparkle 2 (ghim phiên bản + SHA-256) cho cập nhật tự động trên macOS (mục 3.6); giấy phép của Sparkle nằm trong `THIRD_PARTY_NOTICES.md` và được đóng kèm app. |
 | `scripts/build_linux_deb.sh` | Script đóng gói bộ cài chuẩn Debian/Ubuntu (`ibus-viskey_<phiên bản>_all.deb`). |
+| `scripts/linux_install_tree.sh` | Danh sách file cài đặt Linux (đường dẫn, quyền, phiên bản in vào file), dùng chung cho `.deb` của release và gói PPA (`debian/rules`). |
+| `debian/`, `scripts/build_debian_source.sh` | Gói nguồn Debian cho Launchpad PPA (Ubuntu 22.04/24.04/26.04): `debuild -S` cho từng bản Ubuntu; cách ký và tải lên trong `docs/PACKAGING.md`. |
+| `packaging/aur/` | `PKGBUILD` + `.SRCINFO` của gói AUR `ibus-viskey` (Arch Linux), build từ tarball mã nguồn của release; `update.sh <tag>` để đổi phiên bản. |
 | `scripts/install_linux.sh` | Script cài đặt tự động trên mọi bản phân phối Linux (Ubuntu/Debian/Mint, Fedora, Arch). |
 | `ibus-viskey_<phiên bản>_all.deb` | File cài đặt `.deb` đã được đóng gói sẵn cho họ Debian/Ubuntu. |
 

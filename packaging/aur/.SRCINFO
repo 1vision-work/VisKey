@@ -1,0 +1,15 @@
+pkgbase = ibus-viskey
+	pkgdesc = Vietnamese input method (Telex and VNI) for IBus
+	pkgver = 1.1.0beta.7
+	pkgrel = 1
+	url = https://github.com/1vision-work/VisKey
+	arch = any
+	license = BSD-3-Clause
+	depends = ibus
+	depends = libadwaita
+	depends = python
+	depends = python-gobject
+	source = ibus-viskey-1.1.0beta.7.tar.gz::https://github.com/1vision-work/VisKey/archive/refs/tags/v1.1.0-beta.7.tar.gz
+	sha256sums = fee0f857de95a73d0efb80172ec5ff4b49939c7f9c4be48aefc86a93450dd7e3
+
+pkgname = ibus-viskey
