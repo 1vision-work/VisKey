@@ -7,6 +7,37 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>VisKey macOS updates</description>
     <language>vi</language>
     <item>
+      <title>VisKey 1.1.0-beta.8</title>
+      <pubDate>Sat, 12 Dec 2026 12:19:27 GMT</pubDate>
+      <sparkle:version>93</sparkle:version>
+      <sparkle:shortVersionString>1.1.0-beta.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+      <sparkle:channel>beta</sparkle:channel>
+      <sparkle:fullReleaseNotesLink>https://github.com/1vision-work/VisKey/releases/tag/v1.1.0-beta.8</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown">## VisKey 1.1.0-beta.8
+
+**Cài bằng Homebrew (macOS).** Ứng dụng giống hệt 1.1.0-beta.7 (vẫn có bản sửa lỗi mất chữ khi gõ nhanh, Spotlight và "tự động khôi phục tiếng Anh"); bản này thêm cách cài và cập nhật qua Homebrew:
+
+```
+brew install --cask 1vision-work/tap/viskey@beta
+```
+
+- VisKey vẫn tự cập nhật bằng Sparkle như trước; Homebrew chỉ là thêm một cách cài.
+- Linux: mã nguồn giờ có sẵn các tệp đóng gói (thư mục `debian/` cho Debian/Ubuntu và `packaging/aur/PKGBUILD` cho Arch) để tự build; gói `.deb` trên trang release vẫn như trước.
+- Lời khuyên: tắt *System Settings → Keyboard → Text Input → Correct spelling automatically*. Từ điển tiếng Việt của macOS tự sửa chữ đúng thành chữ khác (đi → dì, đái → đại).
+
+**Install with Homebrew (macOS).** The app is the same as 1.1.0-beta.7 (the fix for lost letters when typing fast, Spotlight and English auto-restore all still apply); this release adds installing and updating through Homebrew:
+
+```
+brew install --cask 1vision-work/tap/viskey@beta
+```
+
+- VisKey still updates itself with Sparkle; Homebrew is one more way to install it.
+- Linux: the source now includes packaging files (`debian/` for Debian/Ubuntu and `packaging/aur/PKGBUILD` for Arch) to build your own package; the `.deb` on the release page is unchanged.
+- Advice: turn off *System Settings → Keyboard → Text Input → Correct spelling automatically*. Its Vietnamese dictionary rewrites correct words (đi → dì, đái → đại).</description>
+      <enclosure url="https://github.com/1vision-work/VisKey/releases/download/v1.1.0-beta.8/VisKey-1.1.0-beta.8-macOS.zip" length="1778417" type="application/octet-stream" sparkle:edSignature="Mngdqwda+gvJvPbwiEbiXbTQRjA1Td+Ts/t6BuVHRWXI/Pi1QCkHsTFF4CyTADfK2tg+QSBxt8Dt1RkVqo1GDg=="></enclosure>
+    </item>
+    <item>
       <title>VisKey 1.1.0-beta.7</title>
       <pubDate>Wed, 09 Dec 2026 14:40:07 GMT</pubDate>
       <sparkle:version>92</sparkle:version>
@@ -41,6 +72,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: FEQpoTi5OmBTyAuDEQU9jQqh/Z6usVtuvjv6Cb2IiCfTXorKMfTOoDddkU7N2f3O3HZ6qgJ5jnOTB5kautKvDA==
-length: 4100
+edSignature: w7+jRu7DcUYEkIQoDU4KlhGHhPoV5t0MyKQQKDL6SbMN61fdA05fmFuSSocW8cMDaLZM6J5ijSeYlZVLaXlMAA==
+length: 6555
 -->
