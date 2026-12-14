@@ -145,12 +145,14 @@ jobs:
           name: viskey-linux-screenshots
           path: ${{ runner.temp }}/viskey-linux-screenshots/*.png
           if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
           name: viskey-linux-deb
           path: ibus-viskey_*_all.deb
           if-no-files-found: error
+          retention-days: 7
 
   macos:
     name: macOS
@@ -244,6 +246,7 @@ jobs:
           name: viskey-macos
           path: VisKey-*-macOS.dmg
           if-no-files-found: error
+          retention-days: 7
 
       # Not on v* tags: screenshots are for reviewing branch and PR builds.
       - uses: actions/upload-artifact@v4
@@ -252,6 +255,7 @@ jobs:
           name: viskey-macos-screenshots
           path: ${{ runner.temp }}/shots/*.png
           if-no-files-found: error
+          retention-days: 7
 
   # Release files from CI: only the Linux .deb. The macOS .dmg/.zip on a release come only from
   # publish.sh (written by scripts/release_macos_signed.sh: Developer ID signed, notarized, and the

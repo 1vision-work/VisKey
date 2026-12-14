@@ -116,6 +116,7 @@ jobs:
           name: viskey-windows-screenshots
           path: ${{ runner.temp }}/shots/
           if-no-files-found: error
+          retention-days: 7
 
       # Like UniKey: one self-contained VisKey.exe (no installer, no Python), plus license and readme.
       - name: Portable zip
@@ -174,6 +175,7 @@ jobs:
           name: ${{ matrix.arch == 'x64' && 'viskey-windows' || 'viskey-windows-arm64' }}
           path: dist/*
           if-no-files-found: error
+          retention-days: 7
 
   # Release files from this workflow: only the Windows files, never overwriting a file already on
   # the release. Notes are written only if this job creates the release (same text and rules as the
